@@ -196,6 +196,7 @@ export function AreaCard() {
 /** Overview of the generated area, before any building is picked. */
 export function AreaPanel() {
   const app = useApp();
+  const ground = useAppState((s) => s.ground);
   const { area, has3d, streaming } = useAppState((s) => ({ area: s.area!, has3d: s.scene3d === 'ready', streaming: s.streaming }));
   const [open, setOpen] = useState(true);
   const specs = Object.values(area.specs);
@@ -234,7 +235,7 @@ export function AreaPanel() {
       {area.omitted > 0 && <p className="hint">{area.omitted} buildings further out were left out to keep this device responsive.</p>}
       {area.skipped > 0 && <p className="hint">{area.skipped} outlines were too small or damaged to rebuild.</p>}
       <p className="hint">The ground is drawn flat. Streets, water and trees are for orientation only.</p>
-      <p className="quiet small">{area.source.attribution}</p>
+      <p className="quiet small">{area.source.attribution}{ground && ` · ${ground.credit}`}</p>
     </Panel>
   );
 }

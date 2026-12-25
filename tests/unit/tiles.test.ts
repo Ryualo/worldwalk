@@ -7,8 +7,8 @@ import type { GeoBuilding } from '@/core/types';
 import { GeoDataService } from '@/data/service';
 import { BuildingLayer } from '@/map/BuildingLayer';
 import type { MapWorkers } from '@/map/MapWorkers';
-import { paintRelief } from '@/map/nightTile';
-import { NightTiles } from '@/map/nightTiles';
+import { paintRelief } from '@/map/drawTile';
+import { MapTiles } from '@/map/mapTiles';
 import type { MapStatus, MapView, PlacedBuilding } from '@/map/types';
 import { RenderingQualityManager } from '@/quality/RenderingQualityManager';
 import { IndexedDBCache, MemoryCache } from '@/storage/cache';
@@ -127,7 +127,7 @@ describe('quality under load', () => {
   });
 });
 
-describe('night tiles', () => {
+describe('map tiles', () => {
   const image = { close: () => undefined } as ImageBitmap;
   afterEach(() => vi.unstubAllGlobals());
 
@@ -135,17 +135,17 @@ describe('night tiles', () => {
     const picture = vi.fn();
     vi.stubGlobal('fetch', vi.fn(async () => new Response(new Blob(['x']))));
     vi.stubGlobal('createImageBitmap', async () => image);
-    expect(await new NightTiles({ picture } as unknown as MapWorkers, '/night/').render({ z: 2, x: 1, y: 3 })).toBe(image);
-    expect(fetch).toHaveBeenCalledWith('/night/2/1/3.webp', expect.anything());
+    expect(await new MapTiles({ picture } as unknown as MapWorkers, '/tiles/').render({ z: 2, x: 1, y: 3 }, 'map')).toBe(image);
+    expect(fetch).toHaveBeenCalledWith('/tiles/map/2/1/3.webp', expect.anything());
     expect(picture).not.toHaveBeenCalled();
   });
 
   it('draws them when the files are missing, and reports sources that fail', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 404 })));
     const picture = vi.fn(async () => ({ image, terrain: false, streets: undefined }));
-    const night = new NightTiles({ picture } as unknown as MapWorkers, '/night/');
+    const night = new MapTiles({ picture } as unknown as MapWorkers, '/tiles/');
     night.onHealth = vi.fn();
-    expect(await night.render({ z: 2, x: 1, y: 3 })).toBe(image);
+    expect(await night.render({ z: 2, x: 1, y: 3 }, 'map')).toBe(image);
     expect(night.onHealth).toHaveBeenCalledWith({ terrain: false, streets: true });
   });
 

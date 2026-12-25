@@ -120,16 +120,26 @@ export class OvertureProvider implements BuildingDataProvider, ContextProvider {
     return this.fetching.run(key, async (shared) => {
       const hit = await this.cache.get<ArrayBuffer>(key);
       if (hit) return hit.byteLength ? hit : null;
-      const archive = await this.archive(theme, shared);
-      try {
-        const found = await archive.getZxy(tile.z, tile.x, tile.y, shared);
-        const data = found?.data ?? new ArrayBuffer(0);
-        void this.cache.set(key, data, 30 * DAY);
-        return data.byteLength ? data : null;
-      } catch (error) {
-        if (!isCancelled(error) && !shared.aborted) this.archives.delete(theme); // don't keep a half-read directory
-        throw error;
-      }
+      const fetchTile = async () => {
+        const archive = await this.archive(theme, shared);
+        try {
+          const found = await archive.getZxy(tile.z, tile.x, tile.y, shared);
+          const data = found?.data ?? new ArrayBuffer(0);
+          // Whoever waits for the lock below looks here next.
+          await this.cache.set(key, data, 30 * DAY);
+          return data.byteLength ? data : null;
+        } catch (error) {
+          if (!isCancelled(error) && !shared.aborted) this.archives.delete(theme); // don't keep a half-read directory
+          throw error;
+        }
+      };
+      const locks = (globalThis.navigator as Navigator | undefined)?.locks;
+      if (!locks) return fetchTile();
+      // Several map workers often need the same large tile at once: one downloads it, the others read its copy.
+      return locks.request(key, { signal: shared }, async () => {
+        const made = await this.cache.get<ArrayBuffer>(key);
+        return made ? (made.byteLength ? made : null) : fetchTile();
+      });
     }, signal);
   }
 

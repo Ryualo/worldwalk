@@ -1,7 +1,7 @@
 import { geoContains, MAX_MERCATOR_LAT, normaliseLon } from '@/core/geo';
 import type { BBox, LonLat } from '@/core/types';
-import { NightTiles } from './nightTiles';
-import { BASEMAPS, type BasemapId, type MapEvents, type MapStatus, type MapView, type PlacedBuilding } from './types';
+import { MapTiles } from './mapTiles';
+import { basemap, buildingColours, type BasemapId, type MapEvents, type MapStatus, type MapView, type PlacedBuilding } from './types';
 
 /** Web Mercator position in a square world of 1 × 1. */
 export function toWorld([lon, lat]: LonLat): [number, number] {
@@ -32,7 +32,7 @@ export class BasicMap implements MapView {
   private readonly tiles = new Map<string, Picture | 'loading' | 'failed'>();
   private readonly buildings = new Map<string, PlacedBuilding[]>();
   private selected: string | null = null;
-  private basemap: BasemapId = 'night';
+  private basemap: BasemapId = 'map';
   private interactive = true;
   private paused = false;
   private raf = 0;
@@ -43,7 +43,7 @@ export class BasicMap implements MapView {
   private readonly cleanups: (() => void)[] = [];
   private readonly aborter = new AbortController();
 
-  constructor(host: HTMLElement, private readonly night: NightTiles, private readonly events: MapEvents) {
+  constructor(host: HTMLElement, private readonly tilesOf: MapTiles, private readonly events: MapEvents) {
     this.element = host;
     this.g = this.canvas.getContext('2d')!;
     this.canvas.className = 'map-canvas';
@@ -240,7 +240,7 @@ export class BasicMap implements MapView {
     if (!request || this.loading >= 6) return null;
     this.tiles.set(key, 'loading');
     this.loading++;
-    const external = BASEMAPS[this.basemap].external;
+    const external = basemap(this.basemap).external;
     const done = (value: Picture | 'failed') => {
       this.loading--;
       this.tiles.set(key, value);
@@ -258,7 +258,7 @@ export class BasicMap implements MapView {
       img.onload = () => done(img);
       img.onerror = () => done('failed');
       img.src = external.url.replace('{z}', `${z}`).replace('{x}', `${x}`).replace('{y}', `${y}`);
-    } else this.night.render({ z, x, y }, this.aborter.signal).then(done, () => done('failed'));
+    } else this.tilesOf.render({ z, x, y }, basemap(this.basemap).own ?? 'map', this.aborter.signal).then(done, () => done('failed'));
     return null;
   }
 
@@ -282,9 +282,9 @@ export class BasicMap implements MapView {
       canvas.height = Math.round(h * ratio);
     }
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
-    g.fillStyle = '#0b1518';
+    g.fillStyle = this.basemap === 'night' ? '#0b1518' : '#8bbcd4';
     g.fillRect(0, 0, w, h);
-    const max = BASEMAPS[this.basemap].external?.maxZoom ?? NightTiles.maxZoom;
+    const max = basemap(this.basemap).external?.maxZoom ?? MapTiles.maxZoom;
     const z = Math.max(0, Math.min(max, Math.round(this.zoom)));
     const n = 2 ** z;
     const size = this.scale / n;
@@ -315,6 +315,7 @@ export class BasicMap implements MapView {
         break;
       }
     }
+    const { known, guessed } = buildingColours(this.basemap);
     for (const list of this.buildings.values()) {
       for (const b of list) {
         g.beginPath();
@@ -326,7 +327,7 @@ export class BasicMap implements MapView {
           });
           g.closePath();
         }
-        g.fillStyle = b.building.id === this.selected ? 'rgba(229,154,99,.9)' : b.known ? 'rgba(207,198,180,.62)' : 'rgba(141,138,128,.6)';
+        g.fillStyle = b.building.id === this.selected ? 'rgba(229,154,99,.9)' : `${b.known ? known : guessed}a8`;
         g.fill('evenodd');
       }
     }

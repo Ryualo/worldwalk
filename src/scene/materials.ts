@@ -81,7 +81,32 @@ export class AssetManager {
   private readonly textures = new Map<Pattern, THREE.Texture | null>();
   private readonly materials = new Map<string, THREE.Material>();
 
+  /** An aerial photo laid over the area from above, for the roofs. */
+  private readonly aerial = { aerialMap: { value: null as THREE.Texture | null }, aerialHalf: { value: 0 } };
+
   constructor(private profile: QualityProfile) {}
+
+  /** Roofs take their colours from this photo; null gives them back their own. */
+  setAerial(texture: THREE.Texture | null, half = 0): void {
+    this.aerial.aerialMap.value = texture;
+    this.aerial.aerialHalf.value = texture ? half : 0;
+  }
+
+  private withAerial(m: THREE.Material): THREE.Material {
+    if (m.userData.aerial) return m;
+    m.userData.aerial = true;
+    m.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, this.aerial);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vAerial;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAerial = vec3((modelMatrix * vec4(position, 1.)).xy, (mat3(modelMatrix) * normal).z);');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vAerial;\nuniform sampler2D aerialMap;\nuniform float aerialHalf;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          if (vAerial.z > .3 && max(abs(vAerial.x), abs(vAerial.y)) < aerialHalf) diffuseColor.rgb = texture2D(aerialMap, vAerial.xy / (2. * aerialHalf) + .5).rgb;`);
+    };
+    return m;
+  }
 
   setProfile(profile: QualityProfile): void {
     this.dispose();
@@ -118,7 +143,7 @@ export class AssetManager {
 
   /** Buildings seen from outside, many per mesh. */
   get massing(): THREE.Material {
-    return this.make('massing', { vertexColors: true });
+    return this.withAerial(this.make('massing', { vertexColors: true }));
   }
   get furniture(): THREE.Material {
     return this.make('furniture', { vertexColors: true, roughness: 0.75 });

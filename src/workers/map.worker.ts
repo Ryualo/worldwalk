@@ -21,7 +21,7 @@ scope.onmessage = async ({ data }: MessageEvent<MapRequest>) => {
       const value = await maker.heightmap(data.tile, data.size);
       send({ id, value }, [value.buffer as ArrayBuffer]);
     } else if (data.do === 'picture') {
-      const value = await maker.picture(data.tile, data.size, data.flip, abort.signal);
+      const value = await maker.picture(data.tile, data.style, data.size, data.flip, abort.signal);
       send({ id, value }, [value.image]);
     } else if (data.do === 'sample') send({ id, value: await maker.sample(data.points) });
     else {

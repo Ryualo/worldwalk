@@ -2,11 +2,11 @@ import { cancelled, throwIfAborted } from '@/core/errors';
 import { lonLatToTile, type TileId } from '@/core/geo';
 import type { LonLat } from '@/core/types';
 import type { ElevationProvider, FetchOptions } from '@/data/providers';
-import type { MakerConfig, Picture, TileMaker } from './tileMaker';
+import type { MakerConfig, Picture, TileMaker, TileStyle } from './tileMaker';
 
 type Order =
   | { do: 'heightmap'; tile: TileId; size: number }
-  | { do: 'picture'; tile: TileId; size: number; flip: boolean }
+  | { do: 'picture'; tile: TileId; style: TileStyle; size: number; flip: boolean }
   | { do: 'sample'; points: LonLat[] }
   | { do: 'prepare'; at: LonLat };
 export type MapRequest = { do: 'start'; config: MakerConfig } | { do: 'cancel'; id: number } | (Order & { id: number });
@@ -66,7 +66,7 @@ export class MapWorkers implements ElevationProvider {
     const maker = await this.inline;
     throwIfAborted(signal);
     if (o.do === 'heightmap') return maker.heightmap(o.tile, o.size);
-    if (o.do === 'picture') return maker.picture(o.tile, o.size, o.flip, signal);
+    if (o.do === 'picture') return maker.picture(o.tile, o.style, o.size, o.flip, signal);
     return o.do === 'sample' ? maker.sample(o.points) : maker.prepare(o.at);
   }
 
@@ -93,8 +93,8 @@ export class MapWorkers implements ElevationProvider {
     return this.run({ do: 'heightmap', tile, size }, tile);
   }
 
-  picture(tile: TileId, size: number, flip: boolean, signal?: AbortSignal): Promise<Picture> {
-    return this.run({ do: 'picture', tile, size, flip }, tile, signal);
+  picture(tile: TileId, style: TileStyle, size: number, flip: boolean, signal?: AbortSignal): Promise<Picture> {
+    return this.run({ do: 'picture', tile, style, size, flip }, tile, signal);
   }
 
   /** Fetches what a view of this place will need, ahead of arriving there. */

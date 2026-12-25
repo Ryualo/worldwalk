@@ -133,11 +133,12 @@ function SceneBar() {
 function SceneStage() {
   const app = useApp();
   const host = useRef<HTMLDivElement>(null);
-  const { view, state, open } = useAppState((s) => ({ view: s.view, state: s.scene3d, open: !!s.openId }));
+  const { view, state, open, credit } = useAppState((s) => ({ view: s.view, state: s.scene3d, open: !!s.openId, credit: s.ground?.credit }));
   useEffect(() => app.mountScene(host.current!), [app]);
   return (
     <div className="stage scene-stage" hidden={view !== 'scene'} data-testid="scene-stage" data-state={state}>
       <div className="scene-host" ref={host} />
+      {credit && state === 'ready' && <p className="credit scene-credit">{credit}</p>}
       {state === 'lost' && (
         <div className="stage-message" role="alert">
           <h2>Graphics were interrupted</h2>

@@ -96,7 +96,7 @@ test('explains a failure of every building source and recovers on retry', async 
 
 test('the opening view comes from the app itself, and closer views from the workers', async ({ page, network }) => {
   const local: string[] = [];
-  page.on('response', (r) => r.url().includes('/night/') && r.ok() && local.push(r.url()));
+  page.on('response', (r) => r.url().includes('/tiles/map/') && r.ok() && local.push(r.url()));
   await start(page);
   await expect.poll(() => local.length).toBeGreaterThan(3);
   await page.waitForTimeout(1500);
@@ -115,4 +115,19 @@ test('a slow request can be cancelled', async ({ page, network }) => {
   await expect(page.getByTestId('task')).toBeHidden();
   await expect(page.getByRole('alert')).toBeHidden();
   expect(await state(page, (s) => s.view)).toBe('map');
+});
+
+test('photoreal cities need a key, and a wrong key is explained', async ({ page, network }) => {
+  await start(page, { map: 'globe' });
+  await page.getByRole('button', { name: 'Layers', exact: true }).click();
+  const photoreal = page.getByRole('radio', { name: /Photoreal 3D/ });
+  await expect(photoreal).toBeDisabled();
+  expect(network.asked.some((u) => /google|cesium\.com/.test(u))).toBe(false);
+
+  await page.evaluate(() => window.worldwalk.updateSettings({ googleKey: 'not-a-real-key' }));
+  await expect(page.locator('[data-testid=map-stage][data-ready=true]')).toBeVisible({ timeout: 40_000 });
+  await photoreal.check({ force: true });
+  await expect.poll(() => page.evaluate(() => window.worldwalk.state.basemapFailed)).toBe(true);
+  await page.getByRole('button', { name: 'Use Map' }).click();
+  await expect.poll(() => page.evaluate(() => window.worldwalk.state.settings.basemap)).toBe('map');
 });

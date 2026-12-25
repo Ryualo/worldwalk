@@ -1,5 +1,5 @@
 import {
-  BoundingSphere, Cartesian2, Cartesian3, Cartographic, CesiumWidget, Color, ColorGeometryInstanceAttribute, CustomHeightmapTerrainProvider, EllipsoidTerrainProvider, GeometryInstance, HeadingPitchRange, RectangleGeometry, DirectionalLight, Transforms,
+  BoundingSphere, Cartesian2, Cesium3DTileset, createGooglePhotorealistic3DTileset, Cartesian3, Cartographic, CesiumWidget, Color, ColorGeometryInstanceAttribute, CustomHeightmapTerrainProvider, EllipsoidTerrainProvider, GeometryInstance, HeadingPitchRange, RectangleGeometry, DirectionalLight, Transforms,
   ImageryLayer, IonImageryProvider, Math as CMath, Matrix4, PerInstanceColorAppearance, PolygonGeometry, PolygonHierarchy, Primitive, Rectangle, RequestScheduler, SceneTransforms, ScreenSpaceEventHandler, ScreenSpaceEventType, ShowGeometryInstanceAttribute,
   TileMapServiceImageryProvider, UrlTemplateImageryProvider, WebMercatorTilingScheme, Event as CesiumEvent, Ion, buildModuleUrl, type ImageryProvider,
 } from 'cesium';
@@ -7,11 +7,10 @@ import type { BBox, LonLat } from '@/core/types';
 import type { RenderingQualityManager } from '@/quality/RenderingQualityManager';
 import { globeSky } from './globeSky';
 import type { MapWorkers } from './MapWorkers';
-import { BAKED_ZOOM, NightTiles } from './nightTiles';
-import { BASEMAPS, type BasemapId, type MapEvents, type MapStatus, type MapView, type PlacedBuilding } from './types';
+import { BAKED_ZOOM, MapTiles } from './mapTiles';
+import type { TileStyle } from './tileMaker';
+import { basemap, buildingColours, type BasemapId, type MapEvents, type MapStatus, type MapView, type PlacedBuilding } from './types';
 
-const KNOWN = Color.fromCssColorString('#cfc6b4');
-const GUESSED = Color.fromCssColorString('#8d8a80');
 const SELECTED = Color.fromCssColorString('#e59a63');
 const HEIGHTMAP = 33;
 /**
@@ -21,21 +20,24 @@ const HEIGHTMAP = 33;
 const PICTURES_AT_ONCE = 8;
 const HEIGHTS_AT_ONCE = 16;
 
-/** Hands the app's own night tiles to Cesium. */
-class NightImageryProvider {
+/** Hands the app's own tiles to Cesium. */
+class OwnImageryProvider {
   readonly tilingScheme = new WebMercatorTilingScheme();
   readonly rectangle = this.tilingScheme.rectangle;
   readonly minimumLevel = 0;
-  readonly maximumLevel = NightTiles.maxZoom;
+  readonly maximumLevel = MapTiles.maxZoom;
   readonly errorEvent = new CesiumEvent();
   readonly hasAlphaChannel = false;
   readonly tileDiscardPolicy = undefined;
   readonly credit = undefined;
   readonly proxy = undefined;
-  readonly tileWidth = NightTiles.size;
-  readonly tileHeight = NightTiles.size;
+  /** Cesium picks zoom levels by this. Claiming fewer pixels than there are gets sharper streets and names. */
+  readonly tileWidth: number;
+  readonly tileHeight: number;
   private busy = 0;
-  constructor(private readonly tiles: NightTiles) {}
+  constructor(private readonly tiles: MapTiles, private readonly style: TileStyle, sharp: boolean) {
+    this.tileWidth = this.tileHeight = sharp ? MapTiles.size * 0.6 : MapTiles.size;
+  }
   getTileCredits(): undefined {
     return undefined;
   }
@@ -45,7 +47,7 @@ class NightImageryProvider {
   requestImage(x: number, y: number, z: number): Promise<ImageBitmap> | undefined {
     if (this.busy >= PICTURES_AT_ONCE) return undefined;
     this.busy++;
-    return this.tiles.render({ x, y, z }, undefined, true).finally(() => this.busy--);
+    return this.tiles.render({ x, y, z }, this.style, undefined, true).finally(() => this.busy--);
   }
 }
 
@@ -66,7 +68,7 @@ class ReliefProvider extends CustomHeightmapTerrainProvider {
   }
   /** Knowing this lets Cesium go straight for the tiles in view instead of loading every level above them one by one. */
   override getTileDataAvailable(_x: number, _y: number, level: number): boolean {
-    return level <= NightTiles.maxZoom;
+    return level <= MapTiles.maxZoom;
   }
 }
 
@@ -89,20 +91,25 @@ export class GlobeEngine implements MapView {
   private moving = false;
   private raised = true;
   private flight = 0;
+  /** Google and Cesium require their own credits on screen. Everything else is credited by the app. */
+  private readonly credits = document.createElement('div');
+  private photoreal: Cesium3DTileset | null = null;
+  private caps: Primitive | null = null;
   private readonly grounds = new WeakMap<LonLat, { h: number; at: number }>();
 
   constructor(
     host: HTMLElement,
     private readonly quality: RenderingQualityManager,
     private readonly workers: MapWorkers,
-    private readonly night: NightTiles,
+    private readonly tiles: MapTiles,
     private readonly events: MapEvents,
-    ionToken?: string,
+    private readonly keys: { ion?: string; google?: string } = {},
   ) {
     this.element = host;
-    if (ionToken) Ion.defaultAccessToken = ionToken;
+    if (keys.ion) Ion.defaultAccessToken = keys.ion;
     const { profile } = quality.current;
-    const credits = document.createElement('div');
+    const credits = this.credits;
+    credits.className = 'map-suppliers';
     this.widget = new CesiumWidget(host, {
       baseLayer: false,
       terrainProvider: new EllipsoidTerrainProvider(),
@@ -122,7 +129,7 @@ export class GlobeEngine implements MapView {
     RequestScheduler.maximumRequestsPerServer = 12;
     const { scene } = this.widget;
     scene.backgroundColor = Color.fromCssColorString('#080c0c');
-    scene.globe.baseColor = Color.fromCssColorString('#0b1518');
+    scene.globe.baseColor = Color.fromCssColorString('#8bbcd4');
     scene.globe.showGroundAtmosphere = false;
     scene.globe.enableLighting = false;
     scene.globe.depthTestAgainstTerrain = true;
@@ -137,9 +144,8 @@ export class GlobeEngine implements MapView {
     c.enableCollisionDetection = true;
     this.applyProfile();
     this.cleanups.push(quality.subscribe(() => this.applyProfile()));
-    this.capPoles();
     this.setTerrain(true);
-    this.setBasemap('night');
+    this.setBasemap('map');
 
     this.handler = new ScreenSpaceEventHandler(scene.canvas);
     this.handler.setInputAction((e: { position: Cartesian2 }) => {
@@ -194,15 +200,19 @@ export class GlobeEngine implements MapView {
   }
 
   /** Web Mercator tiles stop at 85°, which would leave a hole at each pole. */
+  /** Web Mercator ends at 85 degrees, so what lies beyond gets the colour of its edge. */
   private capPoles(): void {
+    const { primitives } = this.widget.scene;
+    if (this.caps) primitives.remove(this.caps);
+    const dark = this.basemap === 'night';
     const cap = (south: number, north: number, css: string) =>
       new GeometryInstance({
         geometry: new RectangleGeometry({ rectangle: Rectangle.fromDegrees(-180, south, 180, north), height: 0, vertexFormat: PerInstanceColorAppearance.FLAT_VERTEX_FORMAT, granularity: CMath.toRadians(2) }),
         attributes: { color: ColorGeometryInstanceAttribute.fromColor(Color.fromCssColorString(css)) },
       });
-    this.widget.scene.primitives.add(new Primitive({
-      geometryInstances: [cap(85.0, 90, '#08131c'), cap(-90, -85.0, '#5d4b3e')], appearance: new PerInstanceColorAppearance({ flat: true, translucent: false }), allowPicking: false, asynchronous: false,
-    }));
+    this.caps = primitives.add(new Primitive({
+      show: this.basemap !== 'photoreal', geometryInstances: [cap(85.0, 90, dark ? '#08131c' : '#8bbcd4'), cap(-90, -85.0, dark ? '#5d4b3e' : '#f1ebe0')], appearance: new PerInstanceColorAppearance({ flat: true, translucent: false }), allowPicking: false, asynchronous: false,
+    })) as Primitive;
   }
 
   /** Light from the north-west, as on printed relief maps, wherever on Earth the camera is. */
@@ -267,20 +277,35 @@ export class GlobeEngine implements MapView {
 
   setBasemap(id: BasemapId): void {
     if (this.basemap === id) return;
+    const repaint = (this.basemap === 'night') !== (id === 'night');
     this.basemap = id;
+    this.capPoles();
+    this.widget.scene.globe.baseColor = Color.fromCssColorString(id === 'night' ? '#0b1518' : '#8bbcd4');
+    if (repaint) for (const [key, batch] of [...this.batches]) this.addBuildings(key, [...batch.ids.values()]);
     const { imageryLayers } = this.widget.scene;
     imageryLayers.removeAll(true);
-    const external = BASEMAPS[id].external;
+    this.setPhotoreal(id === 'photoreal');
+    this.credits.remove();
+    const { external, own } = basemap(id);
+    if (id === 'photoreal' || id === 'ion') this.element.append(this.credits);
+    if (id === 'photoreal') return;
     if (id === 'ion') {
       const layer = ImageryLayer.fromProviderAsync(IonImageryProvider.fromAssetId(2));
       layer.errorEvent.addEventListener(() => this.events.onBasemapHealth(false));
       imageryLayers.add(layer);
       return;
     }
-    if (!external) {
-      imageryLayers.add(new ImageryLayer(new NightImageryProvider(this.night) as unknown as ImageryProvider));
+    if (own) {
+      const provider = new OwnImageryProvider(this.tiles, own, this.quality.current.profile.name !== 'low');
+      let failures = 0;
+      provider.errorEvent.addEventListener(() => {
+        if (++failures === 3 && this.basemap === id) this.events.onBasemapHealth(false);
+      });
+      imageryLayers.add(new ImageryLayer(provider as unknown as ImageryProvider));
+      this.widget.scene.requestRender();
       return;
     }
+    if (!external) return;
     // Bundled Natural Earth underneath: there is a planet even when the tile server is unreachable.
     imageryLayers.add(ImageryLayer.fromProviderAsync(TileMapServiceImageryProvider.fromUrl(buildModuleUrl('Assets/Textures/NaturalEarthII'))));
     const provider = new UrlTemplateImageryProvider({ url: external.url, maximumLevel: external.maxZoom, tilingScheme: new WebMercatorTilingScheme() });
@@ -292,12 +317,47 @@ export class GlobeEngine implements MapView {
     this.widget.scene.requestRender();
   }
 
+  /**
+   * Google's photographed city models, straight from Google with the visitor's own key. They are only
+   * displayed: nothing is measured, copied or rebuilt from them, and no other map data is drawn on top.
+   */
+  private setPhotoreal(on: boolean): void {
+    const { scene } = this.widget;
+    scene.globe.show = !on;
+    for (const { primitive } of this.batches.values()) primitive.show = !on;
+    if (this.photoreal) scene.primitives.remove(this.photoreal); // also destroys it
+    this.photoreal = null;
+    if (!on) return;
+    const { name } = this.quality.current.profile;
+    const megabytes = { low: 128, balanced: 384, high: 1024 }[name] * 1_048_576;
+    createGooglePhotorealistic3DTileset(
+      { key: this.keys.google || undefined, onlyUsingWithGoogleGeocoder: true }, // the app leaves this mode before it shows a search result
+      { maximumScreenSpaceError: { low: 32, balanced: 20, high: 12 }[name], cacheBytes: megabytes, maximumCacheOverflowBytes: megabytes / 2, showCreditsOnScreen: true },
+    ).then(
+      (tiles) => {
+        if (this.basemap !== 'photoreal' || this.widget.isDestroyed()) return tiles.destroy();
+        this.photoreal = tiles;
+        scene.primitives.add(tiles);
+        scene.requestRender();
+      },
+      () => this.basemap === 'photoreal' && this.events.onBasemapHealth(false),
+    );
+  }
+
+  /** The point of the surface behind a pixel. */
+  private surfaceAt(at: Cartesian2): Cartesian3 | undefined {
+    const { scene, camera } = this.widget;
+    if (!scene.globe.show) return camera.pickEllipsoid(at);
+    const ray = camera.getPickRay(at);
+    return ray && scene.globe.pick(ray, scene);
+  }
+
   /* ---------------------------------------------------------------- camera */
 
   status(): MapStatus {
     const { scene, camera } = this.widget;
     const { clientWidth: w, clientHeight: h } = scene.canvas;
-    const hit = scene.globe.pick(camera.getPickRay(new Cartesian2(w / 2, h / 2))!, scene);
+    const hit = this.surfaceAt(new Cartesian2(w / 2, h / 2));
     const eye = camera.positionCartographic;
     const centre = hit ? Cartographic.fromCartesian(hit) : eye;
     const distance = hit ? Cartesian3.distance(camera.positionWC, hit) : eye.height;
@@ -370,9 +430,7 @@ export class GlobeEngine implements MapView {
   }
 
   unproject(x: number, y: number): LonLat | null {
-    const { scene, camera } = this.widget;
-    const ray = camera.getPickRay(new Cartesian2(x, y));
-    const hit = ray && scene.globe.pick(ray, scene);
+    const hit = this.surfaceAt(new Cartesian2(x, y));
     if (!hit) return null;
     const c = Cartographic.fromCartesian(hit);
     return [CMath.toDegrees(c.longitude), CMath.toDegrees(c.latitude)];
@@ -390,7 +448,9 @@ export class GlobeEngine implements MapView {
   }
 
   private colour(id: string, b: PlacedBuilding): Color {
-    return id === this.selected ? SELECTED : b.known ? KNOWN : GUESSED;
+    if (id === this.selected) return SELECTED;
+    const { known, guessed } = buildingColours(this.basemap ?? 'map');
+    return Color.fromCssColorString(b.known ? known : guessed);
   }
 
   addBuildings(key: string, list: PlacedBuilding[]): void {
@@ -417,7 +477,7 @@ export class GlobeEngine implements MapView {
         }),
       );
     }
-    const primitive = new Primitive({ geometryInstances: instances, appearance: new PerInstanceColorAppearance({ closed: true, translucent: false }), asynchronous: true, releaseGeometryInstances: true });
+    const primitive = new Primitive({ show: this.basemap !== 'photoreal', geometryInstances: instances, appearance: new PerInstanceColorAppearance({ closed: true, translucent: false }), asynchronous: true, releaseGeometryInstances: true });
     this.widget.scene.primitives.add(primitive);
     this.batches.set(key, { primitive, ids });
     this.pumpUntilReady(primitive);

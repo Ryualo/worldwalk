@@ -34,7 +34,7 @@ export function MapStage() {
 
 function Labels() {
   const app = useApp();
-  const on = useAppState((s) => s.settings.labels && s.settings.basemap !== 'streets');
+  const { on, light } = useAppState((s) => ({ on: s.settings.labels && s.settings.basemap !== 'streets' && s.settings.basemap !== 'photoreal', light: s.settings.basemap === 'map' }));
   const ref = useRef<HTMLDivElement>(null);
   const [names, setNames] = useState<Gazetteer | null>(null);
   useEffect(() => {
@@ -90,7 +90,7 @@ function Labels() {
       root.replaceChildren();
     };
   }, [app, names, on]);
-  return <div className="map-labels" ref={ref} aria-hidden />;
+  return <div className={`map-labels ${light ? 'on-light' : ''}`} ref={ref} aria-hidden />;
 }
 
 const corners = ([w, s, e, n]: BBox): LonLat[] => [[w, s], [e, s], [e, n], [w, n]];

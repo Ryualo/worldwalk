@@ -1,16 +1,41 @@
 import type { BBox, GeoBuilding, LonLat } from '@/core/types';
+import { photoSourceAt, WORLD } from './imagery';
+import type { TileStyle } from './tileMaker';
 
 export type MapKind = 'globe' | 'flat' | 'basic';
 
+const OPEN = 'Terrain Tiles (Mapzen, SRTM, GMTED2010, ETOPO1) · © OpenStreetMap contributors, Overture Maps Foundation';
+
+export interface Basemap {
+  label: string;
+  detail: string;
+  attribution: string;
+  /** Tiles made by the app itself, in this style. */
+  own?: TileStyle;
+  external?: { url: string; maxZoom: number };
+  /** Works only on the globe, and only with the visitor's own key. */
+  key?: 'google' | 'ion';
+}
 export const BASEMAPS = {
-  night: { label: 'Night relief', detail: 'Drawn here from open elevation and Overture streets', attribution: 'Terrain Tiles (Mapzen, SRTM, GMTED2010, ETOPO1) · © OpenStreetMap contributors, Overture Maps Foundation', external: null },
-  satellite: { label: 'Satellite', detail: 'Sentinel-2 cloudless 2016, 10 m', attribution: 'Sentinel-2 cloudless by EOX (contains modified Copernicus Sentinel data 2016), CC BY 4.0', external: { url: 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg', maxZoom: 14 } },
+  map: { label: 'Map', detail: 'Streets, names, parks and water, drawn here from open data', attribution: OPEN, own: 'map' },
+  satellite: { label: 'Aerial photos', detail: 'Sharp in the US, France, the Netherlands, Switzerland, Austria and Japan; 10 m satellite pictures elsewhere', attribution: WORLD.attribution, own: 'photo' },
+  photoreal: { label: 'Photoreal 3D', detail: 'Real photographed buildings by Google, with your own key', attribution: 'Google Photorealistic 3D Tiles', key: 'google' },
+  night: { label: 'Night relief', detail: 'Dark, with hills and contour lines', attribution: OPEN, own: 'night' },
   bluemarble: { label: 'Blue Marble', detail: 'NASA GIBS, for whole-Earth views', attribution: 'NASA EOSDIS GIBS, Blue Marble', external: { url: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg', maxZoom: 8 } },
-  usgs: { label: 'Aerial (USA)', detail: 'USGS imagery, United States only', attribution: 'USGS National Map', external: { url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}', maxZoom: 16 } },
-  streets: { label: 'Streets', detail: 'OpenStreetMap standard map', attribution: '© OpenStreetMap contributors', external: { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', maxZoom: 19 } },
-  ion: { label: 'Cesium World Imagery', detail: 'Needs your own Cesium ion token', attribution: 'Cesium ion and its imagery suppliers', external: null },
-} as const satisfies Record<string, { label: string; detail: string; attribution: string; external: { url: string; maxZoom: number } | null }>;
+  streets: { label: 'OpenStreetMap', detail: 'The standard OpenStreetMap map', attribution: '© OpenStreetMap contributors', external: { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', maxZoom: 19 } },
+  ion: { label: 'Cesium World Imagery', detail: 'Needs your own Cesium ion token', attribution: 'Cesium ion and its imagery suppliers', key: 'ion' },
+} as const satisfies Record<string, Basemap>;
 export type BasemapId = keyof typeof BASEMAPS;
+export const basemap = (id: BasemapId): Basemap => BASEMAPS[id];
+
+/** Buildings on the map: recorded height, estimated height. Dark ones only suit the dark map. */
+export const buildingColours = (id: BasemapId): { known: string; guessed: string } => (id === 'night' ? { known: '#cfc6b4', guessed: '#8d8a80' } : { known: '#dccdb0', guessed: '#c3beb4' });
+
+/** Who to credit for what is on screen, which for photos depends on the place. */
+export function creditFor(id: BasemapId, at: LonLat, metresPerPixel: number): string {
+  const photo = id === 'satellite' && metresPerPixel < 40 ? photoSourceAt(at) : null;
+  return photo ? `${photo.attribution} · Names © OpenStreetMap contributors, Overture Maps Foundation` : BASEMAPS[id].attribution;
+}
 
 export interface MapStatus {
   centre: LonLat;

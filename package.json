@@ -15,7 +15,8 @@
     "test:e2e": "playwright test",
     "test:e2e:live": "WORLDWALK_LIVE=1 playwright test --project=desktop",
     "data:gazetteer": "node scripts/build-gazetteer.mjs",
-    "data:night": "node scripts/build-night-tiles.mjs",
+    "data:tiles": "node scripts/build-map-tiles.mjs",
+    "data:imagery-areas": "node scripts/build-imagery-areas.mjs",
     "data:samples": "node scripts/build-samples.mjs"
   },
   "dependencies": {

@@ -1,5 +1,5 @@
 import { Box, Compass, Minus, Plus, SquareDashedMousePointer } from 'lucide-react';
-import { BASEMAPS } from '@/map/types';
+import { creditFor } from '@/map/types';
 import { formatDistance, formatLonLat, scaleBar } from '@/core/geo';
 import { useApp, useAppState } from './context';
 import { IconButton } from './kit';
@@ -44,8 +44,8 @@ export function MapHud({ compact }: { compact: boolean }) {
           )}
         </div>
         <p className="credit">
-          {BASEMAPS[basemap].attribution}
-          {layer.shown > 0 && basemap !== 'night' && ' · Buildings © OpenStreetMap contributors, Overture Maps Foundation'}
+          {creditFor(basemap, map.centre, map.metresPerPixel)}
+          {layer.shown > 0 && basemap !== 'night' && basemap !== 'map' && ' · Buildings © OpenStreetMap contributors, Overture Maps Foundation'}
         </p>
       </div>
     </>

@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { LocalFrame } from '@/core/geo';
 import { dist, leftNormal, lerpPt, pointInPolygon } from '@/core/polygon';
 import type { AreaContext, LonLat, Pt } from '@/core/types';
+import type { MapTiles } from '@/map/mapTiles';
 import type { WorkerPool } from '@/core/workerPool';
 import type { DerivedFloor, InteriorModel } from '@/interior/types';
 import { outlineBarriers, WalkableBuilding } from '@/navigation/building';
@@ -11,6 +12,7 @@ import type { RenderingQualityManager } from '@/quality/RenderingQualityManager'
 import { toBuilding, toScene, type BuildingSpec } from '@/reconstruction/spec';
 import { ActiveBuilding } from './activeBuilding';
 import { ChunkStreamer } from './chunks';
+import { disposeGround, loadGround, type Ground } from './ground';
 import { AssetManager } from './materials';
 import { OcclusionRenderer } from './occlusion';
 import { Surroundings } from './surroundings';
@@ -33,6 +35,8 @@ export interface WalkStatus {
 }
 
 export interface SceneEvents {
+  /** The picture on the ground changed; null means the plain ground. */
+  onGround: (ground: { kind: 'photo' | 'map'; credit: string } | null) => void;
   onSelectBuilding: (id: string | null) => void;
   onSelectItem: (item: { floor: number; id: string; label: string } | null) => void;
   onWalk: (status: WalkStatus) => void;
@@ -67,6 +71,10 @@ export class SceneEngine {
   private readonly outline: THREE.LineSegments;
   private surroundings: Surroundings | null = null;
   private context: AreaContext | null = null;
+  private ground: Ground | null = null;
+  private groundWish: 'auto' | 'map' | 'plain' = 'auto';
+  private groundFor = '';
+  private groundLoad: AbortController | null = null;
   private radius = 200;
   private specs = new Map<string, BuildingSpec>();
   private barrierRemovers = new Map<string, () => void>();
@@ -100,6 +108,7 @@ export class SceneEngine {
     private readonly quality: RenderingQualityManager,
     pool: WorkerPool,
     private readonly events: SceneEvents,
+    private readonly tiles: MapTiles,
   ) {
     const { profile } = quality.current;
     try {
@@ -202,7 +211,44 @@ export class SceneEngine {
     this.surroundings.add(this.context, this.frame, [0, 0], this.radius + 150, this.quality.current.profile.trees, (p) =>
       near.some((s) => Math.hypot(s.frame.origin[0] - p[0], s.frame.origin[1] - p[1]) < 80 && pointInPolygon(toBuilding(s.frame, p), s.footprint)),
     );
+    this.surroundings.lay(this.ground);
     this.scene.add(this.surroundings.group);
+    void this.refreshGround();
+  }
+
+  /** What to lay under the buildings: an aerial photo or map, only a map, or nothing. */
+  setGround(wish: 'auto' | 'map' | 'plain'): void {
+    if (wish === this.groundWish) return;
+    this.groundWish = wish;
+    this.groundFor = '';
+    void this.refreshGround();
+  }
+
+  private useGround(ground: Ground | null): void {
+    const old = this.ground;
+    this.ground = ground;
+    this.surroundings?.lay(ground);
+    this.assets.setAerial(ground?.kind === 'photo' ? ground.near.texture : null, ground?.near.half);
+    disposeGround(old);
+    this.events.onGround(ground && { kind: ground.kind, credit: ground.credit });
+    this.invalidate();
+  }
+
+  private async refreshGround(): Promise<void> {
+    const { frame, radius, groundWish: wish } = this;
+    if (!frame) return;
+    const { profile } = this.quality.current;
+    const key = `${frame.origin.join()}/${Math.ceil(radius / 60)}/${profile.name}/${wish}`;
+    if (key === this.groundFor) return;
+    const moved = !this.groundFor.startsWith(`${frame.origin.join()}/`);
+    this.groundFor = key;
+    this.groundLoad?.abort();
+    const abort = (this.groundLoad = new AbortController());
+    if (moved || wish === 'plain') this.useGround(null);
+    if (wish === 'plain') return;
+    const best = await loadGround(this.tiles, wish, frame, radius, profile, abort.signal, (ground) => this.useGround(ground));
+    // Try again the next time the area is dressed.
+    if (!best && !abort.signal.aborted) this.groundFor = '';
   }
 
   /** Outlines a building without opening it. */
@@ -916,7 +962,9 @@ export class SceneEngine {
     this.active?.dispose();
     this.walkable?.dispose();
     this.chunks.dispose();
+    this.groundLoad?.abort();
     this.surroundings?.dispose();
+    disposeGround(this.ground);
     this.outline.geometry.dispose();
     this.composer?.dispose();
     this.assets.dispose();

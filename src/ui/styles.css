@@ -136,6 +136,11 @@ small, .small { font-size: 12.5px; color: var(--ink-2); }
 .map-label { position: absolute; left: 0; top: 0; white-space: nowrap; font-size: 12.5px; font-weight: 500; text-shadow: 0 0 3px #0b1110, 0 0 7px #0b1110, 0 1px 2px #0b1110; will-change: transform; }
 .map-label.country { font-size: 14px; letter-spacing: 0.06em; color: #cbbfae; }
 .map-label.town { color: var(--ink-2); font-weight: 400; }
+/* On a light map the names are dark with a light edge. */
+.on-light .map-label { color: #3b3833; font-weight: 600; text-shadow: 0 0 2px #fff, 0 0 4px #fff, 0 0 7px #fff; }
+.on-light .map-label.country { color: #6b5f75; }
+.on-light .map-label.town { color: #57524b; font-weight: 500; }
+.map-suppliers { position: absolute; right: 12px; bottom: 44px; z-index: 2; max-width: 60%; font-size: 11px; color: #fff; text-shadow: 0 0 3px #000; }
 .map-marks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .map-marks .area, .rectangle-tool polygon { fill: rgb(224 154 107 / 0.14); stroke: var(--contour); stroke-width: 1.75; }
 .pin { fill: none; stroke: var(--contour); stroke-width: 1.5; }
@@ -290,14 +295,13 @@ small, .small { font-size: 12.5px; color: var(--ink-2); }
 .swatch-night { background: repeating-radial-gradient(circle at 70% 30%, #22302c 0 5px, #7a583f 5px 6px); }
 .swatch-satellite { background: linear-gradient(135deg, #2f4a33 45%, #5e5a3c 45% 70%, #20405a 70%); }
 .swatch-bluemarble { background: radial-gradient(circle at 40% 40%, #3b6d8f, #0b2036 75%); }
-.swatch-usgs { background: linear-gradient(90deg, #67694b 50%, #4d5a40 50%); }
+.swatch-map { background: linear-gradient(60deg, #f3f1eb 34%, #fbd983 34% 44%, #f3f1eb 44% 62%, #cde5bb 62% 80%, #a5d1e6 80%); }
+.swatch-photoreal { background: linear-gradient(180deg, #9fc4dc 38%, #c9b79c 38% 62%, #7d8a63 62%); }
 .swatch-streets { background: linear-gradient(60deg, #d9d3c6 44%, #f2d98a 44% 52%, #cfe0c3 52%); }
 .swatch-ion { background: linear-gradient(135deg, #3a5a40, #8b7a55); }
 .legend { display: grid; grid-template-columns: 18px 1fr; gap: 6px 8px; align-items: center; font-size: 12.5px; color: var(--ink-2); }
 .legend dt { display: grid; }
 .key { width: 13px; height: 13px; }
-.key.known { background: #cfc6b4; }
-.key.guessed { background: #8d8a80; }
 .reading { display: grid; grid-template-columns: 92px 1fr; gap: 10px 12px; }
 .stack { display: grid; gap: 12px; }
 
@@ -339,6 +343,8 @@ small, .small { font-size: 12.5px; color: var(--ink-2); }
 .coords { white-space: pre; }
 .scale { display: grid; gap: 3px; }
 .scale i { display: block; height: 6px; border: 1.5px solid var(--ink); border-top: 0; }
+.scene-credit { position: absolute; z-index: 1; left: calc(var(--nav) + var(--gap) + var(--safe-l)); bottom: calc(10px + var(--tabs, 0px)); margin: 0; }
+[data-walking] .scene-credit, [data-plan] .scene-credit { bottom: 2px; font-size: 10px; background: none; text-shadow: 0 0 3px #0b1110; }
 .credit { font-size: 11px; line-height: 1.3; color: var(--ink-2); text-align: right; max-width: 52ch; }
 .map-controls { position: absolute; z-index: 3; right: calc(var(--gap) + var(--safe-r)); bottom: 58px; display: grid; gap: 1px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px; }
 .map-controls .accent { color: var(--contour); }

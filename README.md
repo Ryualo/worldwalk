@@ -4,6 +4,8 @@ A 3D world explorer for the browser. Spin the globe, find an address, pick a bui
 
 It needs no account, API key or server.
 
+**Outsides are as real as open data allows.** Outline, position, height, floors, roof shape and colours are used wherever someone recorded them. Where a country publishes sharp aerial photos, those lie on the ground and on the roofs. Nobody publishes open photos of the world's facades, so walls and windows are generated.
+
 **Interiors are simulated.** Open data almost never records what is inside a building. Rooms, doors and furniture are generated from the outline, the use and the number of floors, and are labelled as simulated on screen and in exported files.
 
 ## Start
@@ -62,10 +64,19 @@ Interiors have one of three labels: **simulated** (generated), **contributed** (
 | OpenStreetMap through Overpass | Buildings if Overture fails or you prefer it; mapped indoor rooms | ODbL |
 | Photon, then Nominatim | Search | ODbL |
 | AWS Terrain Tiles | Elevation | Mixed open licences |
-| EOX Sentinel-2 cloudless 2016, NASA GIBS, USGS, OSM tiles | Optional base maps | CC BY 4.0, open, public domain, ODbL |
+| IGN France, PDOK (Netherlands), swisstopo, basemap.at, GSI Japan | Aerial photos on the map, and on the ground and roofs in 3D | Licence Ouverte 2.0, CC BY 4.0, swisstopo open data, CC BY 4.0, GSI terms (credit required) |
+| USGS The National Map | Aerial photos of the US, on the map only: too coarse for roofs | Public domain |
+| EOX Sentinel-2 cloudless 2016 | Satellite pictures everywhere else | CC BY 4.0 |
+| NASA GIBS, OSM tiles | Optional base maps | Open, ODbL |
 | Natural Earth, GeoNames | Offline names and borders | Public domain, CC BY 4.0 |
 
-No Google data or imagery is used. If one source fails, the app tries the next, says which one it used, and falls back to bundled names for search. Results are cached in the browser.
+The street map is drawn by the app itself from Overture and elevation data, so it needs no map service.
+
+### Photoreal cities, with your own key
+
+Google's Photorealistic 3D Tiles show real photographed facades in many cities. They are not open data, so the app only offers them to people who enter their own Google Map Tiles key or Cesium ion token in **Settings → Photoreal cities**. Both have a free allowance; check their current terms. The app only displays these models. It never measures, copies or rebuilds anything from them, and hides its own buildings while they are on screen. Without a key, nothing from Google is loaded.
+
+If one source fails, the app tries the next, says which one it used, and falls back to bundled names for search. Results are cached in the browser.
 
 Overpass, Photon and Nominatim are volunteer-run and meant for light use. Requests to them are spaced out and Nominatim never receives keystrokes, but a site with many visitors should run its own copies; set the addresses as shown in [`.env.example`](.env.example).
 
@@ -85,9 +96,10 @@ The app starts with a guess from the graphics chip, memory and cores, then measu
 
 How the map stays quick:
 
-- Whole-Earth map tiles ship with the app (`public/night`, rebuilt with `npm run data:night`), so the first view needs no server.
+- Whole-Earth map tiles ship with the app (`public/tiles`, rebuilt with `npm run data:tiles`), so the first view needs no server.
 - Map tiles and elevation are downloaded, decoded and drawn in workers. Raw data never reaches the page's own thread.
-- Water and parks come from Overture's zoom 12. One level deeper the same tiles are about 28 times larger, almost all of it street furniture the map does not draw.
+- Water and parks come from Overture's zoom 12 until street level. One level deeper the same tiles are up to 28 times larger, almost all of it street furniture, so only close views load them, for small parks.
+- Overture's coarse road tiles come without road classes. The map recovers motorways and primary roads from the zoom each class first appears at (`drawNetwork` in `drawTile.ts`); all other roads and railways share one plain colour until you zoom in.
 - A search starts loading its destination while the camera is still flying there. Finished tiles are kept in the browser for a month.
 - The glow around the Earth is a small shader of its own (`globeSky.ts`), because Cesium's atmosphere took most of each frame on slow graphics.
 
@@ -133,7 +145,7 @@ Overture Maps buildings and streets, and the terrain tiles. Overpass, Photon, No
 | Module | Where |
 |---|---|
 | GlobeEngine, FlatMap, BasicMap | `src/map` |
-| MapWorkers, TileMaker, NightTiles | `src/map` (run in `src/workers/map.worker.ts`) |
+| MapWorkers, TileMaker, MapTiles | `src/map` (run in `src/workers/map.worker.ts`) |
 | GeographicSearch, GeographicDataProvider, BuildingDataProvider | `src/data` (`geocoding.ts`, `service.ts`, `providers.ts`) |
 | TerrainEngine | `src/terrain` |
 | BuildingReconstructionEngine | `src/reconstruction` |
@@ -152,6 +164,7 @@ To add a building source, implement `BuildingDataProvider` and register it in `s
 
 - The ground in the 3D scene is flat, even on hills. The globe shows terrain.
 - Rooms follow straight walls. Curved and strongly slanted buildings get rooms trimmed to their outline.
+- Aerial photos are taken from slightly aside, so on tall buildings the picture can sit a few metres off the roof. They can also be some years old.
 - Facades are generated. Windows and doors do not match the real ones unless an entrance is mapped.
 - Uploaded models can be placed and seen, but you can walk through them.
 - Up to about 3 km² can be rebuilt at once.

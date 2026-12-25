@@ -1,3 +1,4 @@
+import { PHOTOS, WORLD } from '@/map/imagery';
 import { useApp } from '../context';
 import { BasisMark, ClassBadge, Panel, Section } from '../kit';
 
@@ -29,6 +30,12 @@ export function AboutPanel() {
               <dd>{p.attribution}. {p.license}</dd>
             </div>
           ))}
+          {[...PHOTOS, WORLD].map((p) => (
+            <div key={p.attribution}>
+              <dt>{'id' in p ? 'Aerial photos' : 'Satellite pictures'}</dt>
+              <dd>{p.attribution}</dd>
+            </div>
+          ))}
           <div>
             <dt>Drawn with</dt>
             <dd>CesiumJS, Three.js, MapLibre GL JS and Turf.js</dd>
@@ -36,7 +43,7 @@ export function AboutPanel() {
         </dl>
       </Section>
       <Section title="Privacy" open={false}>
-        <p>There is no account and no server behind this app. Projects, uploads and settings stay in this browser. Searches go to Photon and Nominatim; map requests go to the data services listed above.</p>
+        <p>There is no account and no server behind this app. Projects, uploads and settings stay in this browser. Searches go to Photon and Nominatim; map requests go to the data services listed above. Google and Cesium are contacted only if you add your own key.</p>
       </Section>
     </Panel>
   );

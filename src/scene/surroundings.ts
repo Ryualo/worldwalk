@@ -5,6 +5,7 @@ import { Rng } from '@/core/rng';
 import type { AreaContext, GeoPolygon, Pt } from '@/core/types';
 import { toScenePolygon } from '@/reconstruction/engine';
 import { MeshWriter } from '@/reconstruction/mesh';
+import type { Ground, GroundSheet } from './ground';
 import { toGeometry } from './materials';
 
 const ROAD_WIDTH: Record<string, number> = {
@@ -23,6 +24,9 @@ export class Surroundings {
   readonly group = new THREE.Group();
   private readonly materials: THREE.Material[] = [];
   private readonly geometries: THREE.BufferGeometry[] = [];
+  /** Drawn from outlines. A real map or photo replaces them. */
+  private readonly plain: THREE.Mesh[] = [];
+  private readonly sheets: THREE.Mesh[] = [];
 
   constructor(radius: number) {
     const g = new THREE.CircleGeometry(radius * 6, 64);
@@ -38,7 +42,28 @@ export class Surroundings {
     // Opaque objects are sorted by render order first, so this really is painted first.
     this.materials.push(m);
     this.geometries.push(g);
+    this.plain.push(mesh);
     this.group.add(mesh);
+  }
+
+  /** Lays a map or an aerial photo on the ground. The textures belong to the caller. */
+  lay(ground: Ground | null): void {
+    for (const m of this.sheets.splice(0)) {
+      m.geometry.dispose();
+      (m.material as THREE.Material).dispose();
+      m.removeFromParent();
+    }
+    for (const m of this.plain) m.visible = !ground;
+    if (!ground) return;
+    const add = ({ texture, half }: GroundSheet, order: number) => {
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(half * 2, half * 2), new THREE.MeshLambertMaterial({ map: texture, depthWrite: false }));
+      mesh.renderOrder = order;
+      mesh.receiveShadow = true;
+      this.sheets.push(mesh);
+      this.group.add(mesh);
+    };
+    add(ground.far, LAYER.ground);
+    add(ground.near, LAYER.green);
   }
 
   add(context: AreaContext, frame: LocalFrame, centre: Pt, radius: number, maxTrees: number, occupied: (p: Pt) => boolean): void {
@@ -99,6 +124,7 @@ export class Surroundings {
   }
 
   dispose(): void {
+    this.lay(null);
     this.group.traverse((o) => (o as THREE.InstancedMesh).isInstancedMesh && (o as THREE.InstancedMesh).dispose());
     for (const g of this.geometries) g.dispose();
     for (const m of this.materials) m.dispose();

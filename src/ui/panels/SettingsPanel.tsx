@@ -14,6 +14,13 @@ export function SettingsPanel() {
   const [usage, setUsage] = useState<{ used: number; quota: number } | null>(null);
   const [cached, setCached] = useState<number | null>(null);
   const [token, setToken] = useState(s.ionToken);
+  const [google, setGoogle] = useState(s.googleKey);
+  const saveKeys = () => {
+    const [ionToken, googleKey] = [token.trim(), google.trim()];
+    const ion = ionToken || app.config.ionToken;
+    const lost = (s.basemap === 'ion' && !ion) || (s.basemap === 'photoreal' && !ion && !(googleKey || app.config.googleKey));
+    app.updateSettings({ ionToken, googleKey, ...(lost ? { basemap: 'map' as const } : {}) });
+  };
   const measure = () => {
     void app.storage.usage().then(setUsage);
     void app.services.cache.size().then(setCached);
@@ -59,10 +66,15 @@ export function SettingsPanel() {
         <p className="small">{cached !== null && `${(cached / 1e6).toFixed(0)} MB of map data is kept for faster, offline use. `}{usage && `This site uses ${(usage.used / 1e6).toFixed(0)} MB in total.`}</p>
         <Button onClick={() => void app.clearCache().then(measure)}>Clear map data</Button>
       </Section>
-      <Section title="Cesium ion" open={false}>
-        <p className="small">Optional. With your own token, Cesium World Imagery becomes available under Layers. The token stays in this browser and is sent only to Cesium.</p>
-        <TextField label="Access token" value={token} onChange={setToken} placeholder={app.config.ionToken ? 'Set by this site' : 'None'} />
-        <Button disabled={token === s.ionToken} onClick={() => app.updateSettings({ ionToken: token.trim(), ...(!token.trim() && s.basemap === 'ion' ? { basemap: 'night' } : {}) })}>{token.trim() || !s.ionToken ? 'Save token' : 'Remove token'}</Button>
+      <Section title="Photoreal cities" open={false}>
+        <p className="small">
+          Optional. Open data has no photos of facades. Google does, for many cities, and shows them to anyone with a key: either a Google key with the Map Tiles API switched on, or a Cesium ion token. Both have a free allowance; check their current terms.
+          Keys stay in this browser and go only to the company that issued them.
+        </p>
+        <TextField label="Google Map Tiles key" value={google} onChange={setGoogle} placeholder={app.config.googleKey ? 'Set by this site' : 'None'} />
+        <TextField label="Cesium ion token" value={token} onChange={setToken} placeholder={app.config.ionToken ? 'Set by this site' : 'None'} />
+        <Button disabled={token.trim() === s.ionToken && google.trim() === s.googleKey} onClick={saveKeys}>Save keys</Button>
+        {(app.keys.google || app.keys.ion) && s.basemap !== 'photoreal' && <Button onClick={() => app.updateSettings({ basemap: 'photoreal' })}>Show photoreal cities</Button>}
       </Section>
     </Panel>
   );

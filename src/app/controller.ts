@@ -82,7 +82,7 @@ export class AppController {
     this.services = createServices(this.config);
     this.services.data.preferred = settings.provider;
     this.services.pool.resize(this.quality.current.profile.workers);
-    this.services.night.onHealth = (h) => this.set({ terrainOk: h.terrain, streetsOk: h.streets });
+    this.services.tiles.onHealth = (h) => this.set({ terrainOk: h.terrain, streetsOk: h.streets });
     this.reconstruction = new BuildingReconstructionEngine(settings.assumptions);
     this.layer = new BuildingLayer(this.services.data, this.services.terrain, this.quality, (layer) => this.set({ layer }));
     this.quality.subscribe((quality, change) => {
@@ -165,14 +165,18 @@ export class AppController {
     if (change.basemap) {
       this.set({ basemapFailed: false });
       this.map?.setBasemap(change.basemap);
+      if (this.photoreal) {
+        this.clearSelection();
+        this.layer.setEnabled(false);
+      } else if (before.basemap === 'photoreal') this.layer.setEnabled(settings.buildings);
     }
     if (change.terrain !== undefined) this.map?.setTerrain(change.terrain);
-    if (change.buildings !== undefined) this.layer.setEnabled(change.buildings);
+    if (change.buildings !== undefined && !this.photoreal) this.layer.setEnabled(change.buildings);
     if (change.provider) {
       this.services.data.preferred = change.provider;
       this.layer.reload();
     }
-    if (change.map || change.ionToken !== undefined) void this.remountMap();
+    if (change.map || change.ionToken !== undefined || change.googleKey !== undefined) void this.remountMap();
     if (change.assumptions) this.reconstruction.assumptions = change.assumptions;
     this.applySceneSettings();
   }
@@ -180,6 +184,7 @@ export class AppController {
   private applySceneSettings(): void {
     const s = this.state.settings;
     if (!this.scene) return;
+    this.scene.setGround(s.ground);
     this.scene.sensitivity = s.sensitivity;
     this.scene.invertY = s.invertY;
     this.scene.autoDoors = s.autoDoors;
@@ -239,7 +244,7 @@ export class AppController {
         view.setBasemap(settings.basemap);
         if (!settings.terrain) view.setTerrain(false);
         this.layer.attach(view);
-        if (!settings.buildings) this.layer.setEnabled(false);
+        this.layer.setEnabled(settings.buildings && !(kind === 'globe' && settings.basemap === 'photoreal'));
         this.set({ mapKind: kind, mapReady: true, basemapFailed: false });
         if (restore) view.flyTo({ position: restore.centre, radius: restore.radius }, true);
         if (this.state.selection) view.select(this.state.selection.building.id);
@@ -261,20 +266,29 @@ export class AppController {
     this.notify('error', 'No map could be started in this browser.');
   }
 
+  /** The visitor's own keys, or the site's. */
+  get keys(): { ion: string; google: string } {
+    const s = this.state.settings;
+    return { ion: s.ionToken || this.config.ionToken, google: s.googleKey || this.config.googleKey };
+  }
+  /** Google's city models may not be mixed with other map data, so everything else steps aside for them. */
+  private get photoreal(): boolean {
+    return this.state.settings.basemap === 'photoreal' && this.state.mapKind === 'globe';
+  }
+
   private async buildMap(kind: MapKind, element: HTMLElement): Promise<MapView> {
-    const { terrain, night } = this.services;
+    const { terrain, tiles } = this.services;
     if (kind === 'globe') {
       (window as { CESIUM_BASE_URL?: string }).CESIUM_BASE_URL = `${import.meta.env.BASE_URL}cesium/`;
       const { GlobeEngine } = await import('@/map/GlobeEngine');
-      const token = this.state.settings.ionToken || this.config.ionToken;
-      return new GlobeEngine(element, this.quality, terrain, night, this.mapEvents, token || undefined);
+      return new GlobeEngine(element, this.quality, terrain, tiles, this.mapEvents, this.keys);
     }
     if (kind === 'flat') {
       const { FlatMap } = await import('@/map/FlatMap');
-      return new FlatMap(element, this.quality, night, this.mapEvents);
+      return new FlatMap(element, this.quality, tiles, this.mapEvents);
     }
     const { BasicMap } = await import('@/map/BasicMap');
-    return new BasicMap(element, night, this.mapEvents);
+    return new BasicMap(element, tiles, this.mapEvents);
   }
 
   private async remountMap(kinds = this.kinds()): Promise<void> {
@@ -340,6 +354,7 @@ export class AppController {
   }
 
   goTo(place: PlaceResult): void {
+    if (this.photoreal) this.updateSettings({ basemap: 'map' });
     this.showMap();
     const small = !place.bbox || bboxSize(place.bbox).width < 400;
     this.set({ pin: place.position, pinEmpty: false, selection: null, rectangle: null });
@@ -366,7 +381,7 @@ export class AppController {
   /* -------------------------------------------------------------- selection */
 
   private async mapClick(at: LonLat, id: string | null): Promise<void> {
-    if (this.state.tool === 'rectangle') return;
+    if (this.state.tool === 'rectangle' || this.photoreal) return;
     const known = id ? this.layer.find(id) : null;
     if (known && !known.partial) return this.selectBuilding(known);
     this.clearSelection();
@@ -539,7 +554,8 @@ export class AppController {
             if (s.loading !== streaming.loading || s.shown !== streaming.shown) this.set({ streaming });
           },
           onContextLost: (lost) => this.set({ scene3d: lost ? 'lost' : 'ready' }),
-        });
+          onGround: (ground) => this.set({ ground }),
+        }, this.services.tiles);
       } catch (error) {
         if (!(error instanceof WebGLUnavailable)) throw error;
         this.set({ scene3d: 'unavailable' });

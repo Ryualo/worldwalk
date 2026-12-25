@@ -3,9 +3,10 @@ import type { ExpressionSpecification, GeoJSONSource, Map as LibreMap } from 'ma
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { BBox, LonLat } from '@/core/types';
+import type { TileStyle } from './tileMaker';
 import type { RenderingQualityManager } from '@/quality/RenderingQualityManager';
-import type { NightTiles } from './nightTiles';
-import { BASEMAPS, type BasemapId, type MapEvents, type MapStatus, type MapView, type PlacedBuilding } from './types';
+import type { MapTiles } from './mapTiles';
+import { basemap, buildingColours, type BasemapId, type MapEvents, type MapStatus, type MapView, type PlacedBuilding } from './types';
 
 const height = (kind: 'top' | 'base'): ExpressionSpecification => ['get', kind];
 
@@ -16,17 +17,17 @@ export class FlatMap implements MapView {
   private readonly map: LibreMap;
   private readonly batches = new Map<string, PlacedBuilding[]>();
   private selected: string | null = null;
-  private basemap: BasemapId = 'night';
+  private basemap: BasemapId = 'map';
   private ready = false;
   private failures = 0;
   private readonly unsubscribe: () => void;
 
-  constructor(host: HTMLElement, quality: RenderingQualityManager, night: NightTiles, events: MapEvents) {
+  constructor(host: HTMLElement, quality: RenderingQualityManager, tiles: MapTiles, events: MapEvents) {
     this.element = host;
     maplibregl.setWorkerUrl(workerUrl);
-    maplibregl.addProtocol('night', async ({ url }, abort) => {
-      const [z, x, y] = url.replace('night://', '').split('/').map(Number);
-      return { data: await night.render({ z, x, y }, abort.signal) };
+    maplibregl.addProtocol('own', async ({ url }, abort) => {
+      const [style, z, x, y] = url.replace('own://', '').split('/');
+      return { data: await tiles.render({ z: +z, x: +x, y: +y }, style as TileStyle, abort.signal) };
     });
     const { profile, pixelRatio } = quality.current;
     this.map = new maplibregl.Map({
@@ -34,7 +35,7 @@ export class FlatMap implements MapView {
       style: {
         version: 8,
         sources: {
-          base: { type: 'raster', tiles: ['night://{z}/{x}/{y}'], tileSize: 512, maxzoom: 17 },
+          base: { type: 'raster', tiles: ['own://map/{z}/{x}/{y}'], tileSize: 512, maxzoom: 17 },
           buildings: { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, promoteId: 'id' },
         },
         layers: [
@@ -43,7 +44,7 @@ export class FlatMap implements MapView {
           {
             id: 'buildings', type: 'fill-extrusion', source: 'buildings', minzoom: 13,
             paint: {
-              'fill-extrusion-color': ['case', ['boolean', ['feature-state', 'selected'], false], '#e59a63', ['get', 'known'], '#cfc6b4', '#8d8a80'],
+              'fill-extrusion-color': ['case', ['boolean', ['feature-state', 'selected'], false], '#e59a63', ['get', 'known'], buildingColours('map').known, buildingColours('map').guessed],
               'fill-extrusion-height': height('top'), 'fill-extrusion-base': height('base'), 'fill-extrusion-opacity': 0.94,
             },
           },
@@ -71,7 +72,7 @@ export class FlatMap implements MapView {
       events.onClick([e.lngLat.lng, e.lngLat.lat], (hit?.properties?.id as string | undefined) ?? null);
     });
     m.on('error', () => {
-      if (BASEMAPS[this.basemap].external && ++this.failures === 3) events.onBasemapHealth(false);
+      if (basemap(this.basemap).external && ++this.failures === 3) events.onBasemapHealth(false);
     });
     m.on('webglcontextlost', () => events.onContextLost(true));
     m.on('webglcontextrestored', () => events.onContextLost(false));
@@ -120,9 +121,11 @@ export class FlatMap implements MapView {
       const m = this.map;
       if (m.getLayer('base')) m.removeLayer('base');
       if (m.getSource('base')) m.removeSource('base');
-      const e = BASEMAPS[id].external;
-      m.addSource('base', e ? { type: 'raster', tiles: [e.url], tileSize: 256, maxzoom: e.maxZoom } : { type: 'raster', tiles: ['night://{z}/{x}/{y}'], tileSize: 512, maxzoom: 17 });
+      const e = basemap(id).external;
+      m.addSource('base', e ? { type: 'raster', tiles: [e.url], tileSize: 256, maxzoom: e.maxZoom } : { type: 'raster', tiles: [`own://${basemap(id).own ?? 'map'}/{z}/{x}/{y}`], tileSize: 512, maxzoom: 17 });
       m.addLayer({ id: 'base', type: 'raster', source: 'base' }, 'buildings');
+      const { known, guessed } = buildingColours(id);
+      m.setPaintProperty('buildings', 'fill-extrusion-color', ['case', ['boolean', ['feature-state', 'selected'], false], '#e59a63', ['get', 'known'], known, guessed]);
     };
     if (this.ready) apply();
     else this.map.once('load', apply);
@@ -169,6 +172,6 @@ export class FlatMap implements MapView {
   dispose(): void {
     this.unsubscribe();
     this.map.remove();
-    maplibregl.removeProtocol('night');
+    maplibregl.removeProtocol('own');
   }
 }

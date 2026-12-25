@@ -5,7 +5,7 @@ import { DEFAULT_OVERPASS, OverpassProvider } from '@/data/overpass';
 import { OvertureProvider } from '@/data/overture';
 import { GeoDataService } from '@/data/service';
 import { MapWorkers } from '@/map/MapWorkers';
-import { NightTiles } from '@/map/nightTiles';
+import { MapTiles } from '@/map/mapTiles';
 import { IndexedDBCache } from '@/storage/cache';
 
 /** Optional deployment settings. Everything works without any of them. */
@@ -16,13 +16,14 @@ export interface Config {
   terrain?: string;
   overtureRelease?: string;
   ionToken: string;
+  googleKey: string;
 }
 
 export function readConfig(env: Record<string, string | undefined> = import.meta.env as never): Config {
   const text = (k: string) => env[k]?.trim() || undefined;
   return {
     overpass: text('VITE_OVERPASS_URLS')?.split(',').map((s) => s.trim()).filter(Boolean) ?? DEFAULT_OVERPASS,
-    photon: text('VITE_PHOTON_URL'), nominatim: text('VITE_NOMINATIM_URL'), terrain: text('VITE_TERRARIUM_URL'), overtureRelease: text('VITE_OVERTURE_RELEASE'), ionToken: text('VITE_CESIUM_ION_TOKEN') ?? '',
+    photon: text('VITE_PHOTON_URL'), nominatim: text('VITE_NOMINATIM_URL'), terrain: text('VITE_TERRARIUM_URL'), overtureRelease: text('VITE_OVERTURE_RELEASE'), ionToken: text('VITE_CESIUM_ION_TOKEN') ?? '', googleKey: text('VITE_GOOGLE_MAP_TILES_KEY') ?? '',
   };
 }
 
@@ -44,8 +45,8 @@ export function createServices(config: Config) {
     elevation: terrain,
     indoor: [overpass],
   });
-  const night = new NightTiles(terrain, new URL(`${import.meta.env.BASE_URL}night/`, document.baseURI).href);
-  return { cache, pool, http, terrain, data, night, overture };
+  const tiles = new MapTiles(terrain, new URL(`${import.meta.env.BASE_URL}tiles/`, document.baseURI).href);
+  return { cache, pool, http, terrain, data, tiles, overture };
 }
 
 export type Services = ReturnType<typeof createServices>;

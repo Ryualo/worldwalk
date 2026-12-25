@@ -56,6 +56,8 @@ export interface AppState {
   map: MapStatus | null;
   cursor: LonLat | null;
   basemapFailed: boolean;
+  /** What lies on the ground of the 3D area, and whom to credit for it. */
+  ground: { kind: 'photo' | 'map'; credit: string } | null;
   terrainOk: boolean;
   streetsOk: boolean;
   layer: LayerState;
@@ -107,7 +109,7 @@ export interface HistoryStep {
 
 export const createAppStore = (quality: QualityState, settings: Settings) =>
   create<AppState>(() => ({
-    view: 'map', mapKind: null, mapReady: false, map: null, cursor: null, basemapFailed: false, terrainOk: true, streetsOk: true,
+    view: 'map', mapKind: null, mapReady: false, map: null, cursor: null, basemapFailed: false, ground: null, terrainOk: true, streetsOk: true,
     layer: { loading: false, shown: 0, error: null, tooFar: true }, tool: 'none', rectangle: null, pin: null, pinEmpty: false, selection: null,
     area: null, scene3d: 'idle', mode: 'orbit', selectedId: null, openId: null, cut: null, walk: null, item: null, streaming: { loading: 0, shown: 0 }, liftOpen: false, planOpen: false, planFloor: 0,
     interiors: {}, overrides: {}, undo: [], redo: [],
