@@ -73,6 +73,17 @@ export function writeSettings(s: Settings, store: Store | null = safeStorage()):
   }
 }
 
+/** True the first time it is asked on this device, so a hint is given once and not on every visit. */
+export function firstTime(hint: string, store: Store | null = safeStorage()): boolean {
+  try {
+    if (!store || store.getItem(`${KEY}.told.${hint}`)) return false;
+    store.setItem(`${KEY}.told.${hint}`, '1');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function safeStorage(): Storage | null {
   try {
     return window.localStorage;

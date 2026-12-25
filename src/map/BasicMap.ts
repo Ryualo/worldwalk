@@ -258,7 +258,7 @@ export class BasicMap implements MapView {
       img.onload = () => done(img);
       img.onerror = () => done('failed');
       img.src = external.url.replace('{z}', `${z}`).replace('{x}', `${x}`).replace('{y}', `${y}`);
-    } else this.night.render({ z, x, y }, 256, this.aborter.signal).then(done, () => done('failed'));
+    } else this.night.render({ z, x, y }, this.aborter.signal).then(done, () => done('failed'));
     return null;
   }
 

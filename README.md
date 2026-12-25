@@ -15,12 +15,12 @@ npm install
 ```
 
 ```bash
-npm run dev
+npm start
 ```
 
-Open http://localhost:5173. Without an internet connection, open **Projects** and choose a stored place: real map data for four neighbourhoods ships with the app.
+This builds the app and opens it at http://localhost:4173. Use this one to explore: it is the fast version. Without an internet connection, open **Projects** and choose a stored place: real map data for four neighbourhoods ships with the app.
 
-`npm run build` type-checks and writes a static site to `dist/`. `npm run preview` serves it.
+For working on the code, `npm run dev` serves it at http://localhost:5173 and reloads on every change. `npm run build` type-checks and writes a static site to `dist/`.
 
 ## Use
 
@@ -81,6 +81,16 @@ This is a local workflow, not access control: whoever uses the browser can type 
 
 The app starts with a guess from the graphics chip, memory and cores, then measures frame times. If frames are slow it lowers resolution first, then moves from High to Balanced to Low. Screen size alone never counts as a sign of a fast device. Settings has a manual choice.
 
+**If it feels slow**, open Settings. It shows the profile, resolution and frame rate in use, and says so when the browser is not using the graphics card at all. That is the most common cause, and it is fixed in the browser's own settings ("graphics acceleration" or "hardware acceleration").
+
+How the map stays quick:
+
+- Whole-Earth map tiles ship with the app (`public/night`, rebuilt with `npm run data:night`), so the first view needs no server.
+- Map tiles and elevation are downloaded, decoded and drawn in workers. Raw data never reaches the page's own thread.
+- Water and parks come from Overture's zoom 12. One level deeper the same tiles are about 28 times larger, almost all of it street furniture the map does not draw.
+- A search starts loading its destination while the camera is still flying there. Finished tiles are kept in the browser for a month.
+- The glow around the Earth is a small shader of its own (`globeSky.ts`), because Cesium's atmosphere took most of each frame on slow graphics.
+
 Without WebGL you get a 2D map, building details and the plan editor. A lost graphics context is rebuilt with your work intact.
 
 ## Tests
@@ -123,6 +133,7 @@ Overture Maps buildings and streets, and the terrain tiles. Overpass, Photon, No
 | Module | Where |
 |---|---|
 | GlobeEngine, FlatMap, BasicMap | `src/map` |
+| MapWorkers, TileMaker, NightTiles | `src/map` (run in `src/workers/map.worker.ts`) |
 | GeographicSearch, GeographicDataProvider, BuildingDataProvider | `src/data` (`geocoding.ts`, `service.ts`, `providers.ts`) |
 | TerrainEngine | `src/terrain` |
 | BuildingReconstructionEngine | `src/reconstruction` |

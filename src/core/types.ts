@@ -100,6 +100,8 @@ export interface GeoBuilding {
   /** Raw class from the dataset, e.g. "apartments". */
   rawClass?: string;
   footprint: GeoPolygon;
+  /** The outline was cut at the edge of a data tile and must be completed before it is modelled. */
+  partial?: boolean;
   attributes: BuildingAttributes;
   parts: GeoBuildingPart[];
   /** Mapped entrances, where the dataset has them. */

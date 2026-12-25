@@ -26,7 +26,7 @@ export class FlatMap implements MapView {
     maplibregl.setWorkerUrl(workerUrl);
     maplibregl.addProtocol('night', async ({ url }, abort) => {
       const [z, x, y] = url.replace('night://', '').split('/').map(Number);
-      return { data: await night.render({ z, x, y }, 512, abort.signal) };
+      return { data: await night.render({ z, x, y }, abort.signal) };
     });
     const { profile, pixelRatio } = quality.current;
     this.map = new maplibregl.Map({
@@ -57,7 +57,13 @@ export class FlatMap implements MapView {
       this.push();
       events.onSettled();
     });
-    m.on('render', () => events.onRender());
+    let last = 0;
+    m.on('render', () => {
+      const now = performance.now();
+      if (last && m.isMoving()) quality.frame(now - last, now);
+      last = m.isMoving() ? now : 0;
+      events.onRender();
+    });
     m.on('moveend', () => events.onSettled());
     m.on('mousemove', (e) => events.onHover([e.lngLat.lng, e.lngLat.lat]));
     m.on('click', (e) => {

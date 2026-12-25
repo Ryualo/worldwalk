@@ -21,7 +21,6 @@ scope.onmessage = (event: MessageEvent<{ id: number; name: TaskName; args: unkno
   try {
     const value = (tasks[name] as (...a: unknown[]) => unknown)(...args);
     if (name === 'buildChunk') transfer = [...buffersIn(value)];
-    else if (name === 'drawNightTile') transfer = [value as ImageBitmap];
     reply = { id, value };
   } catch (error) {
     reply = { id, error: error instanceof Error ? error.message : String(error) };

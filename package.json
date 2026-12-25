@@ -5,6 +5,7 @@
   "type": "module",
   "description": "A browser-based 3D world explorer: open building data in, walkable procedural models out.",
   "scripts": {
+    "start": "npm run build && vite preview --open",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
@@ -14,6 +15,7 @@
     "test:e2e": "playwright test",
     "test:e2e:live": "WORLDWALK_LIVE=1 playwright test --project=desktop",
     "data:gazetteer": "node scripts/build-gazetteer.mjs",
+    "data:night": "node scripts/build-night-tiles.mjs",
     "data:samples": "node scripts/build-samples.mjs"
   },
   "dependencies": {

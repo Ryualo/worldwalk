@@ -4,6 +4,8 @@ export interface FetchOptions {
   signal?: AbortSignal;
   /** fraction is 0..1, or undefined when the total is unknown. */
   onProgress?: (message: string, fraction?: number) => void;
+  /** Good enough to draw from afar: outlines may be cut at tile edges and are then marked partial. Much faster. */
+  draft?: boolean;
 }
 
 interface ProviderInfo {

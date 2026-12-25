@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CATEGORIES } from '@/core/types';
+import { drawsInSoftware } from '@/quality/RenderingQualityManager';
 import { DEFAULT_ASSUMPTIONS } from '@/reconstruction/assumptions';
 import { title } from '../BuildingPanel';
 import { useApp, useAppState } from '../context';
@@ -27,6 +28,9 @@ export function SettingsPanel() {
           {s.quality === 'auto' ? `Now running ${quality.profile.name}. ` : ''}
           {QUALITY[quality.profile.name]} Resolution {Math.round(quality.pixelRatio * 100)}%{quality.fps ? `, about ${quality.fps} frames a second` : ''}.
         </p>
+        {drawsInSoftware(app.hints) && (
+          <p className="hint warn">This browser is not using the graphics card, so 3D will be slow. Turn on “graphics acceleration” (or “hardware acceleration”) in the browser's own settings and restart it.</p>
+        )}
         {!app.hints.webgl && <p className="hint warn">3D graphics are not available in this browser. The map and plans work in 2D.</p>}
       </Section>
       <Section title="Building data">

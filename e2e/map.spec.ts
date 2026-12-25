@@ -94,6 +94,18 @@ test('explains a failure of every building source and recovers on retry', async 
   await expect(page.locator('[data-testid=scene-stage][data-state=ready]')).toBeVisible({ timeout: 40_000 });
 });
 
+test('the opening view comes from the app itself, and closer views from the workers', async ({ page, network }) => {
+  const local: string[] = [];
+  page.on('response', (r) => r.url().includes('/night/') && r.ok() && local.push(r.url()));
+  await start(page);
+  await expect.poll(() => local.length).toBeGreaterThan(3);
+  await page.waitForTimeout(1500);
+  const terrain = () => network.asked.filter((u) => u.includes('elevation-tiles')).length;
+  expect(terrain()).toBe(0);
+  await page.evaluate((p) => window.worldwalk.goTo({ id: 'x', name: 'x', detail: '', kind: 'place', position: p as [number, number], source: 'test' } as never), FLATIRON);
+  await expect.poll(terrain).toBeGreaterThan(0);
+});
+
 test('a slow request can be cancelled', async ({ page, network }) => {
   network.overpass = 'slow';
   await start(page);

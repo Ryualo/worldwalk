@@ -11,16 +11,17 @@ import { amend, contributionClass, review, submit, withdraw, type Contribution, 
 import { download, fileName } from '@/io/download';
 import { BuildingLayer } from '@/map/BuildingLayer';
 import type { MapEvents, MapKind, MapView } from '@/map/types';
-import { guessProfile, readDeviceHints, RenderingQualityManager, type DeviceHints } from '@/quality/RenderingQualityManager';
+import { drawsInSoftware, guessProfile, readDeviceHints, RenderingQualityManager, type DeviceHints } from '@/quality/RenderingQualityManager';
 import { BuildingReconstructionEngine } from '@/reconstruction/engine';
 import type { BuildingOverrides, BuildingSpec } from '@/reconstruction/spec';
 import type { SceneEngine } from '@/scene/SceneEngine';
 import { LocalStorageManager, PROJECT_VERSION, type Project } from '@/storage/projects';
 import { createServices, readConfig, type Services } from './services';
-import { readSettings, writeSettings, type Settings } from './settings';
+import { firstTime, readSettings, writeSettings, type Settings } from './settings';
 import { createAppStore, type Area, type AppStore, type HistoryStep, type Notice } from './store';
 
 export const DEFAULT_RADIUS = { low: 110, balanced: 170, high: 230 } as const;
+const SLOW_GRAPHICS = 'Your browser is not using the graphics card, so 3D will be slower than it could be. Look for “graphics acceleration” in the browser settings.';
 export const MAX_AREA_M2 = 3_000_000;
 const MAX_REACH = { low: 350, balanced: 700, high: 1100 } as const;
 
@@ -59,6 +60,8 @@ export class AppController {
   private mapToken = 0;
   private lastStatusAt = 0;
   private statusTimer = 0;
+  private lastLayerAt = 0;
+  private arrivingUntil = 0;
   private mapCrashes: number[] = [];
   private scene: SceneEngine | null = null;
   private sceneHost: HTMLElement | null = null;
@@ -114,10 +117,10 @@ export class AppController {
 
   /* ---------------------------------------------------------------- notices */
 
-  notify(kind: Notice['kind'], text: string, action?: Notice['action']): void {
+  notify(kind: Notice['kind'], text: string, action?: Notice['action'], showFor = 6000): void {
     const id = this.noticeId++;
     this.store.setState((s) => ({ notices: [...s.notices.filter((n) => n.text !== text), { id, kind, text, action }].slice(-3) }));
-    if (kind === 'info') setTimeout(() => this.dismiss(id), 6000);
+    if (kind === 'info') setTimeout(() => this.dismiss(id), showFor);
   }
   dismiss(id: number): void {
     this.store.setState((s) => ({ notices: s.notices.filter((n) => n.id !== id) }));
@@ -138,7 +141,7 @@ export class AppController {
         if (this.task === abort) this.set({ task: { label: l, fraction: f ?? null } });
       });
     } catch (error) {
-      this.fail(error, retry);
+      if (!abort.signal.aborted) this.fail(error, retry);
       return null;
     } finally {
       if (this.task === abort) {
@@ -242,6 +245,11 @@ export class AppController {
         if (this.state.selection) view.select(this.state.selection.building.id);
         if (this.state.view === 'scene') view.setPaused(true);
         this.settled();
+        if (kind !== 'basic' && this.state.view === 'map' && drawsInSoftware(this.hints) && firstTime('software')) {
+          this.notify('info', SLOW_GRAPHICS, undefined, 14_000);
+        }
+        // Finding the newest building data takes three round trips. Better now than on the first visit to a street.
+        void this.services.overture.warm(['buildings']).catch(() => undefined);
         return;
       } catch (error) {
         console.error(`The ${kind} map did not start`, error);
@@ -300,11 +308,21 @@ export class AppController {
     clearTimeout(this.statusTimer);
     this.statusTimer = 0;
     this.lastStatusAt = now;
-    if (this.map) this.set({ map: this.map.status() });
+    if (!this.map) return;
+    const map = this.map.status();
+    this.set({ map });
+    // Load along the way, not just at the end. A flight has already ordered its destination.
+    if (this.state.view === 'map' && now > this.arrivingUntil && now - this.lastLayerAt > 500) {
+      this.lastLayerAt = now;
+      this.layer.update(map);
+    }
   }
   private settled(): void {
     if (!this.map || this.state.view !== 'map') return;
+    this.arrivingUntil = 0;
+    this.lastLayerAt = Infinity; // the update below covers it
     this.publishStatus(performance.now());
+    this.lastLayerAt = performance.now();
     this.layer.update();
   }
 
@@ -326,6 +344,13 @@ export class AppController {
     const small = !place.bbox || bboxSize(place.bbox).width < 400;
     this.set({ pin: place.position, pinEmpty: false, selection: null, rectangle: null });
     this.map?.select(null);
+    const wide = place.bbox ? Math.max(bboxSize(place.bbox).width, bboxSize(place.bbox).height) : 0;
+    if (small || wide < 60_000) {
+      // The flight takes a few seconds, which is enough to have the place ready on arrival.
+      void this.services.terrain.prepare(place.position).catch(() => undefined);
+      if (this.map && this.map.kind !== 'basic') this.layer.update({ centre: place.position, metresPerPixel: small ? 0.6 : (wide * 1.2) / Math.max(1, this.map.element.clientHeight) });
+    }
+    this.arrivingUntil = performance.now() + 10_000;
     this.map?.flyTo({ position: place.position, bbox: place.bbox, radius: small ? 170 : undefined });
   }
 
@@ -343,16 +368,16 @@ export class AppController {
   private async mapClick(at: LonLat, id: string | null): Promise<void> {
     if (this.state.tool === 'rectangle') return;
     const known = id ? this.layer.find(id) : null;
-    if (known) return this.selectBuilding(known);
+    if (known && !known.partial) return this.selectBuilding(known);
     this.clearSelection();
     this.set({ pin: at, pinEmpty: false });
     const s = this.map?.status();
-    if (!s || s.metresPerPixel > 6) return;
-    // The layer may be off or still loading: ask for what stands here.
+    if (!known && (!s || s.metresPerPixel > 6)) return;
+    // The layer may be off or still loading, or hold only part of the outline: ask for what stands here.
     this.lookup?.abort();
     const abort = (this.lookup = new AbortController());
     try {
-      const { building } = await this.services.data.buildingAt(at, { signal: abort.signal });
+      const building = known ? await this.services.data.complete(known, { signal: abort.signal }) : (await this.services.data.buildingAt(at, { signal: abort.signal })).building;
       if (abort.signal.aborted) return;
       if (building) this.selectBuilding(building);
       else this.set({ pinEmpty: true });
@@ -485,6 +510,7 @@ export class AppController {
 
   /** Switches to the 3D area, building the scene if there is none. */
   async showScene(reload = false): Promise<void> {
+    this.store.setState((s) => ({ notices: s.notices.filter((n) => n.text !== SLOW_GRAPHICS) })); // nothing may cover the walking controls
     const { area } = this.state;
     if (!area || !this.frame) return;
     const { profile } = this.quality.current;

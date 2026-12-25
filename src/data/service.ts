@@ -1,5 +1,5 @@
-import { WorldwalkError, describeError, isCancelled } from '@/core/errors';
-import { bboxAround, distanceM } from '@/core/geo';
+import { WorldwalkError, cancelled, describeError, isCancelled } from '@/core/errors';
+import { bboxAround, bboxOf, distanceM } from '@/core/geo';
 import type { AreaContext, BBox, GeoBuilding, LonLat } from '@/core/types';
 import { emptyContext } from '@/core/types';
 import { coordinateResult } from './geocoding';
@@ -47,7 +47,8 @@ export class GeoDataService {
         attempts.push({ provider: provider.label, ok: true });
         return { buildings, provider, attempts };
       } catch (error) {
-        if (isCancelled(error) || options.signal?.aborted) throw error;
+        if (options.signal?.aborted) throw cancelled();
+        if (isCancelled(error)) throw error;
         firstError ??= error;
         attempts.push({ provider: provider.label, ok: false, message: describeError(error) });
         options.onProgress?.(`${provider.label} failed, trying the next source`);
@@ -58,6 +59,12 @@ export class GeoDataService {
       firstError instanceof WorldwalkError ? firstError.kind : 'unavailable',
       attempts.length ? `No building source answered. ${attempts.map((a) => a.message).join(' ')}` : 'No building source is configured.',
     );
+  }
+
+  /** The whole of a building whose outline a data tile cut off. */
+  async complete(b: GeoBuilding, options: FetchOptions = {}): Promise<GeoBuilding> {
+    const { buildings } = await this.buildings(bboxOf(b.footprint.outer), options);
+    return buildings.find((x) => x.id === b.id) ?? b;
   }
 
   /** The building under a point, or the nearest one within a few metres. */

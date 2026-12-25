@@ -5,14 +5,21 @@ import {
 } from 'cesium';
 import type { BBox, LonLat } from '@/core/types';
 import type { RenderingQualityManager } from '@/quality/RenderingQualityManager';
-import type { TerrainEngine } from '@/terrain/TerrainEngine';
-import { NightTiles } from './nightTiles';
+import { globeSky } from './globeSky';
+import type { MapWorkers } from './MapWorkers';
+import { BAKED_ZOOM, NightTiles } from './nightTiles';
 import { BASEMAPS, type BasemapId, type MapEvents, type MapStatus, type MapView, type PlacedBuilding } from './types';
 
 const KNOWN = Color.fromCssColorString('#cfc6b4');
 const GUESSED = Color.fromCssColorString('#8d8a80');
 const SELECTED = Color.fromCssColorString('#e59a63');
 const HEIGHTMAP = 33;
+/**
+ * Orders placed at once. Cesium asks again every frame, most important tile first, so a short
+ * list keeps it free to change its mind when the camera moves on.
+ */
+const PICTURES_AT_ONCE = 8;
+const HEIGHTS_AT_ONCE = 16;
 
 /** Hands the app's own night tiles to Cesium. */
 class NightImageryProvider {
@@ -25,22 +32,41 @@ class NightImageryProvider {
   readonly tileDiscardPolicy = undefined;
   readonly credit = undefined;
   readonly proxy = undefined;
-  constructor(private readonly tiles: NightTiles, readonly tileWidth: number) {}
-  get tileHeight(): number {
-    return this.tileWidth;
-  }
+  readonly tileWidth = NightTiles.size;
+  readonly tileHeight = NightTiles.size;
+  private busy = 0;
+  constructor(private readonly tiles: NightTiles) {}
   getTileCredits(): undefined {
     return undefined;
   }
   pickFeatures(): undefined {
     return undefined;
   }
-  async requestImage(x: number, y: number, z: number): Promise<ImageBitmap> {
-    const tile = await this.tiles.render({ x, y, z }, this.tileWidth);
-    // WebGL ignores UNPACK_FLIP_Y for bitmaps, so Cesium expects them already upside down.
-    const flipped = await createImageBitmap(tile, { imageOrientation: 'flipY' });
-    tile.close();
-    return flipped;
+  requestImage(x: number, y: number, z: number): Promise<ImageBitmap> | undefined {
+    if (this.busy >= PICTURES_AT_ONCE) return undefined;
+    this.busy++;
+    return this.tiles.render({ x, y, z }, undefined, true).finally(() => this.busy--);
+  }
+}
+
+/** Elevation for the globe's surface. Seen from space the globe is smooth, so coarse tiles need no data at all. */
+class ReliefProvider extends CustomHeightmapTerrainProvider {
+  constructor(workers: MapWorkers) {
+    let busy = 0;
+    super({
+      width: HEIGHTMAP, height: HEIGHTMAP, tilingScheme: new WebMercatorTilingScheme(),
+      callback: (x, y, level) => {
+        if (level <= BAKED_ZOOM) return new Float32Array(HEIGHTMAP * HEIGHTMAP);
+        if (busy >= HEIGHTS_AT_ONCE) return undefined as never;
+        busy++;
+        // Without data the surface is drawn flat; elevations shown to the user are looked up separately.
+        return workers.heightmap({ x, y, z: level }, HEIGHTMAP).catch(() => new Float32Array(HEIGHTMAP * HEIGHTMAP)).finally(() => busy--);
+      },
+    });
+  }
+  /** Knowing this lets Cesium go straight for the tiles in view instead of loading every level above them one by one. */
+  override getTileDataAvailable(_x: number, _y: number, level: number): boolean {
+    return level <= NightTiles.maxZoom;
   }
 }
 
@@ -63,11 +89,12 @@ export class GlobeEngine implements MapView {
   private moving = false;
   private raised = true;
   private flight = 0;
+  private readonly grounds = new WeakMap<LonLat, { h: number; at: number }>();
 
   constructor(
     host: HTMLElement,
     private readonly quality: RenderingQualityManager,
-    private readonly terrain: TerrainEngine,
+    private readonly workers: MapWorkers,
     private readonly night: NightTiles,
     private readonly events: MapEvents,
     ionToken?: string,
@@ -85,7 +112,10 @@ export class GlobeEngine implements MapView {
       creditViewport: credits,
       showRenderLoopErrors: false,
       useBrowserRecommendedResolution: false,
-      msaaSamples: profile.antialias ? 4 : 1,
+      msaaSamples: profile.globeSamples,
+      skyAtmosphere: false, // thousands of ray-marched triangles; see globeSky
+      skyBox: false,
+      orderIndependentTranslucency: false,
       scene3DOnly: true,
       contextOptions: { requestWebgl1: false, webgl: { powerPreference: profile.name === 'low' ? 'low-power' : 'high-performance', alpha: false } },
     });
@@ -95,16 +125,12 @@ export class GlobeEngine implements MapView {
     scene.globe.baseColor = Color.fromCssColorString('#0b1518');
     scene.globe.showGroundAtmosphere = false;
     scene.globe.enableLighting = false;
-    if (scene.skyBox) scene.skyBox.show = false;
     scene.globe.depthTestAgainstTerrain = true;
     scene.globe.preloadSiblings = false;
     scene.fog.enabled = true;
     if (scene.sun) scene.sun.show = false;
     if (scene.moon) scene.moon.show = false;
-    if (scene.skyAtmosphere) {
-      scene.skyAtmosphere.saturationShift = -0.45;
-      scene.skyAtmosphere.brightnessShift = -0.35;
-    }
+    scene.primitives.add(globeSky());
     const c = scene.screenSpaceCameraController;
     c.minimumZoomDistance = 60;
     c.maximumZoomDistance = 40_000_000;
@@ -124,13 +150,16 @@ export class GlobeEngine implements MapView {
     let lastHover = 0;
     this.handler.setInputAction((e: { endPosition: Cartesian2 }) => {
       const now = performance.now();
-      if (now - lastHover < 60) return;
+      if (this.moving || now - lastHover < 80) return; // nobody reads coordinates while dragging
       lastHover = now;
       events.onHover(this.unproject(e.endPosition.x, e.endPosition.y));
     }, ScreenSpaceEventType.MOUSE_MOVE);
 
     this.cleanups.push(scene.postRender.addEventListener(() => events.onRender()) as () => void);
-    this.cleanups.push(scene.camera.moveStart.addEventListener(() => (this.moving = true)) as () => void);
+    this.cleanups.push(scene.camera.moveStart.addEventListener(() => {
+      this.moving = true;
+      events.onHover(null); // the place under the pointer is no longer what it was
+    }) as () => void);
     this.cleanups.push(
       scene.camera.moveEnd.addEventListener(() => {
         this.moving = false;
@@ -143,8 +172,7 @@ export class GlobeEngine implements MapView {
     this.cleanups.push(
       scene.preRender.addEventListener(() => {
         const now = performance.now();
-        // Tile loading makes frames uneven, so only smooth motion teaches the quality manager.
-        if (this.moving && scene.globe.tilesLoaded && last) quality.frame(now - last, now);
+        if (this.moving && last) quality.frame(now - last, now);
         last = this.moving ? now : 0;
       }) as () => void,
     );
@@ -192,13 +220,24 @@ export class GlobeEngine implements MapView {
     return h === undefined || h < -450 ? 0 : h;
   }
 
+  /** The same few places are projected on every frame, so their ground height is looked up only now and then. */
+  private labelGround(p: LonLat, at: Cartographic): number {
+    const now = performance.now();
+    const known = this.grounds.get(p);
+    if (known && now - known.at < 400) return known.h;
+    const h = this.groundAt(at);
+    this.grounds.set(p, { h, at: now });
+    return h;
+  }
+
   private applyProfile(): void {
     const { profile, pixelRatio } = this.quality.current;
     const { scene } = this.widget;
     this.widget.resolutionScale = pixelRatio;
     scene.globe.maximumScreenSpaceError = profile.globeError;
     scene.globe.tileCacheSize = profile.globeTileCache;
-    this.widget.targetFrameRate = profile.maxFps;
+    scene.msaaSamples = profile.globeSamples;
+    // No frame rate limit here: Cesium's limiter skips screen refreshes unevenly, which looks like stutter.
     scene.requestRender();
   }
 
@@ -221,11 +260,7 @@ export class GlobeEngine implements MapView {
       for (const [key, batch] of [...this.batches]) this.addBuildings(key, [...batch.ids.values()]);
     }
     scene.terrainProvider = on
-      ? new CustomHeightmapTerrainProvider({
-          width: HEIGHTMAP, height: HEIGHTMAP, tilingScheme: new WebMercatorTilingScheme(),
-          // Without data the surface is drawn flat; elevations shown to the user are looked up separately.
-          callback: (x, y, level) => this.terrain.heightmap({ x, y, z: level }, HEIGHTMAP).catch(() => new Float32Array(HEIGHTMAP * HEIGHTMAP)),
-        })
+      ? new ReliefProvider(this.workers)
       : new EllipsoidTerrainProvider();
     scene.requestRender();
   }
@@ -243,8 +278,7 @@ export class GlobeEngine implements MapView {
       return;
     }
     if (!external) {
-      const size = this.quality.current.profile.name === 'low' ? 256 : 512;
-      imageryLayers.add(new ImageryLayer(new NightImageryProvider(this.night, size) as unknown as ImageryProvider));
+      imageryLayers.add(new ImageryLayer(new NightImageryProvider(this.night) as unknown as ImageryProvider));
       return;
     }
     // Bundled Natural Earth underneath: there is a planet even when the tile server is unreachable.
@@ -303,7 +337,7 @@ export class GlobeEngine implements MapView {
     // The surface at the destination is not loaded yet, so its height comes from the elevation data.
     if (!this.raised) return go(0);
     setTimeout(() => go(0), 1500);
-    void this.terrain.sample([position]).then(([h]) => go(Number.isFinite(h) ? h : 0), () => go(0));
+    void this.workers.sample([position]).then(([h]) => go(Number.isFinite(h) ? h : 0), () => go(0));
   }
 
   zoomBy(factor: number): void {
@@ -326,7 +360,7 @@ export class GlobeEngine implements MapView {
   project(p: LonLat): [number, number] | null {
     const { scene, camera } = this.widget;
     const carto = Cartographic.fromDegrees(p[0], p[1]);
-    const ground = camera.positionCartographic.height < 200_000 ? this.groundAt(carto) : 0;
+    const ground = camera.positionCartographic.height < 200_000 ? this.labelGround(p, carto) : 0;
     const world = Cartesian3.fromRadians(carto.longitude, carto.latitude, ground);
     // Behind the horizon when the surface there faces away from the eye.
     const toEye = Cartesian3.subtract(camera.positionWC, world, new Cartesian3());

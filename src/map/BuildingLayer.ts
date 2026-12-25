@@ -1,10 +1,10 @@
 import { describeError, isCancelled } from '@/core/errors';
 import { bboxCentre, bboxOf, distanceM, tileBBox, tilesCovering } from '@/core/geo';
 import type { BBox, GeoBuilding, LonLat } from '@/core/types';
+import type { ElevationProvider } from '@/data/providers';
 import type { GeoDataService } from '@/data/service';
 import type { RenderingQualityManager } from '@/quality/RenderingQualityManager';
-import type { TerrainEngine } from '@/terrain/TerrainEngine';
-import type { MapView, PlacedBuilding } from './types';
+import type { MapStatus, MapView, PlacedBuilding } from './types';
 
 const TILE_ZOOM = 15;
 /** Coarser than this, buildings would be specks and the download pointless. */
@@ -38,7 +38,7 @@ export class BuildingLayer {
 
   constructor(
     private readonly data: GeoDataService,
-    private readonly terrain: TerrainEngine,
+    private readonly terrain: Pick<ElevationProvider, 'sample'>,
     private readonly quality: RenderingQualityManager,
     private readonly onState: (s: LayerState) => void,
   ) {}
@@ -80,10 +80,11 @@ export class BuildingLayer {
     return null;
   }
 
-  update(): void {
+  /** Loads what the view shows, or what it is about to show when told where the camera is heading. */
+  update(target?: Pick<MapStatus, 'centre' | 'metresPerPixel'>): void {
     const view = this.view;
     if (!view || !this.enabled) return;
-    const s = view.status();
+    const s = target ?? view.status();
     if (s.metresPerPixel > BUILDINGS_FROM_M_PER_PX) {
       for (const a of this.pending.values()) a.abort();
       this.pending.clear();
@@ -118,7 +119,10 @@ export class BuildingLayer {
     this.pending.set(key, abort);
     this.report(false);
     try {
-      const { buildings } = await this.data.buildings(box, { signal: abort.signal });
+      // The ground is measured while the outlines are still on their way.
+      const middle = view.kind === 'globe' ? this.terrain.sample([bboxCentre(box)], { signal: abort.signal }) : null;
+      middle?.catch(() => undefined);
+      const { buildings } = await this.data.buildings(box, { signal: abort.signal, draft: true });
       // Each building belongs to the one tile holding its middle, so none is drawn twice.
       const own = buildings.filter((b) => {
         const c = bboxCentre(bboxOf(b.footprint.outer));

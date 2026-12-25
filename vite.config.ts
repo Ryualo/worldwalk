@@ -9,9 +9,22 @@ import { fileURLToPath } from 'node:url';
 const cesium = 'node_modules/cesium/Build/Cesium';
 const base = process.env.WORLDWALK_BASE ?? '/';
 
+/**
+ * Cesium's sources check every argument of every maths call unless its own build removes the
+ * checks. Those run hundreds of thousands of times per second here, so they are removed too.
+ */
+const cesiumWithoutChecks = {
+  name: 'cesium-without-checks',
+  transform(code: string, id: string) {
+    if (!/@cesium[\\/](engine|core)[\\/]/.test(id) || !code.includes("includeStart('debug'")) return null;
+    return { code: code.replace(/\/\/>>includeStart\('debug'[\s\S]*?\/\/>>includeEnd\('debug'\);?/g, ''), map: null };
+  },
+};
+
 export default defineConfig({
   base,
   plugins: [
+    cesiumWithoutChecks,
     react(),
     ...(process.env.VITEST
       ? []
@@ -27,6 +40,8 @@ export default defineConfig({
   ],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   worker: { format: 'es' },
+  // The big libraries are prepared when the server starts, not when the map first asks for them.
+  optimizeDeps: { include: ['cesium', 'maplibre-gl', 'three'], rolldownOptions: { plugins: [cesiumWithoutChecks] } },
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 5000,

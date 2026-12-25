@@ -33,79 +33,110 @@ const mix = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] 
 
 const TINT = (() => {
   // One lookup per 10 m keeps the pixel loop free of searches.
-  const out: Rgb[] = [];
+  const out: number[] = [];
   for (let h = -50; h <= 6500; h += 10) {
     let i = 0;
     while (i < RAMP.length - 2 && h > RAMP[i + 1][0]) i++;
     const [h0, a] = RAMP[i];
     const [h1, b] = RAMP[i + 1];
-    out.push(mix(a, b, (h - h0) / (h1 - h0)));
+    out.push(...mix(a, b, (h - h0) / (h1 - h0)));
   }
-  return out;
+  return new Float32Array(out);
 })();
-const tint = (h: number): Rgb => TINT[Math.max(0, Math.min(TINT.length - 1, Math.round((h + 50) / 10)))];
+/** Where the colour of an elevation starts in TINT. */
+const tint = (h: number): number => Math.max(0, Math.min(TINT.length / 3 - 1, Math.round((h + 50) / 10))) * 3;
 
 const mercatorY = (lat: number) => (1 - Math.asinh(Math.tan((Math.max(-85.05, Math.min(85.05, lat)) * Math.PI) / 180)) / Math.PI) / 2;
 
-/** Relief with contour lines. `mask` is non-zero on land. */
+/** Relief with contour lines. `mask` is non-zero on land. Runs per pixel, so it allocates nothing inside the loop. */
 export function paintRelief(px: Uint8ClampedArray, size: number, tile: TileId, heights: Float32Array | null, grid: number, mask: Uint8ClampedArray): void {
   const cells = grid - 1;
-  const at = (x: number, y: number): number => {
-    const gx = Math.min(cells - 1e-4, Math.max(0, (x / size) * cells));
-    const gy = Math.min(cells - 1e-4, Math.max(0, (y / size) * cells));
-    const i = Math.floor(gx);
-    const j = Math.floor(gy);
-    const fx = gx - i;
-    const fy = gy - j;
-    const k = j * grid + i;
+  const cell = new Int32Array(size + 1);
+  const part = new Float32Array(size + 1);
+  for (let x = 0; x <= size; x++) {
+    const g = Math.min(cells - 1e-4, (x / size) * cells);
+    cell[x] = Math.floor(g);
+    part[x] = g - cell[x];
+  }
+  const fill = (row: Float32Array, y: number) => {
     const h = heights!;
-    return (h[k] * (1 - fx) + h[k + 1] * fx) * (1 - fy) + (h[k + grid] * (1 - fx) + h[k + grid + 1] * fx) * fy;
+    const top = cell[y] * grid;
+    const fy = part[y];
+    for (let x = 0; x <= size; x++) {
+      const k = top + cell[x];
+      const fx = part[x];
+      const a = h[k] + (h[k + 1] - h[k]) * fx;
+      const b = h[k + grid] + (h[k + grid + 1] - h[k + grid]) * fx;
+      row[x] = a + (b - a) * fy;
+    }
   };
   const lat = Math.atan(Math.sinh(Math.PI * (1 - (2 * (tile.y + 0.5)) / 2 ** tile.z)));
   const metres = (40075017 * Math.cos(lat)) / 2 ** tile.z / size;
   const step = CONTOUR_STEP[tile.z] ?? 10;
   // Relief at small scales needs exaggeration to read at all.
   const relief = Math.min(9, Math.max(1.1, metres / 260)) * 0.9;
-  const row = new Float32Array(size + 1);
-  const next = new Float32Array(size + 1);
-  if (heights) for (let x = 0; x <= size; x++) next[x] = at(x, 0);
+  const flat = tint(60);
+  let row = new Float32Array(size + 1);
+  let next = new Float32Array(size + 1);
+  if (heights) fill(next, 0);
   for (let y = 0; y < size; y++) {
-    row.set(next);
-    if (heights) for (let x = 0; x <= size; x++) next[x] = at(x, y + 1);
+    [row, next] = [next, row];
+    if (heights) fill(next, y + 1);
     for (let x = 0; x < size; x++) {
       const i = (y * size + x) * 4;
       const land = mask[i + 3] / 255;
       const h = heights ? row[x] : 0;
-      let c: Rgb;
-      if (heights ? h <= 0.5 && land < 0.5 : land < 0.5) {
-        c = heights ? mix(SEA, SEA_DEEP, Math.min(1, Math.sqrt(Math.max(0, -h) / 5000))) : SEA_DEEP;
-        if (heights && tile.z < 9) {
-          const light = Math.max(-0.4, Math.min(0.5, ((row[x + 1] - h + next[x] - h) / metres) * relief * 0.5));
-          c = mix(c, [40, 70, 82], Math.max(0, light));
-        }
-        if (!heights && land > 0) c = mix(c, tint(60), land);
-      } else {
-        c = tint(heights ? h : 60);
+      let r: number;
+      let g: number;
+      let b: number;
+      if (land < 0.5 && h <= 0.5) {
+        const deep = heights ? Math.min(1, Math.sqrt(Math.max(0, -h) / 5000)) : 1;
+        r = SEA[0] + (SEA_DEEP[0] - SEA[0]) * deep;
+        g = SEA[1] + (SEA_DEEP[1] - SEA[1]) * deep;
+        b = SEA[2] + (SEA_DEEP[2] - SEA[2]) * deep;
         if (heights) {
-          const dx = (row[x + 1] - h) / metres;
-          const dy = (next[x] - h) / metres;
+          if (tile.z < 9) {
+            const light = Math.min(0.5, ((row[x + 1] - h + next[x] - h) / metres) * relief * 0.5);
+            if (light > 0) {
+              r += (40 - r) * light;
+              g += (70 - g) * light;
+              b += (82 - b) * light;
+            }
+          }
+        } else if (land > 0) {
+          r += (TINT[flat] - r) * land;
+          g += (TINT[flat + 1] - g) * land;
+          b += (TINT[flat + 2] - b) * land;
+        }
+      } else {
+        const t = heights ? tint(h) : flat;
+        r = TINT[t];
+        g = TINT[t + 1];
+        b = TINT[t + 2];
+        if (heights) {
+          const dx = row[x + 1] - h;
+          const dy = next[x] - h;
           // Light from the north-west, as on printed maps.
-          const light = Math.max(-0.75, Math.min(0.85, (dx + dy) * relief));
-          const k = 1 + light * 0.85;
-          c = [c[0] * k, c[1] * k, c[2] * k];
-          const slope = Math.hypot(row[x + 1] - h, next[x] - h) / step;
+          const k = 1 + Math.max(-0.75, Math.min(0.85, ((dx + dy) / metres) * relief)) * 0.85;
+          r *= k;
+          g *= k;
+          b *= k;
+          const slope = Math.sqrt(dx * dx + dy * dy) / step;
           if (slope > 0.004 && slope < 0.42) {
             const f = h / step;
-            const near = Math.abs(f - Math.round(f)) / slope;
-            const index = Math.round(f) % 5 === 0;
-            const a = Math.max(0, 1.15 - near) * (index ? 0.5 : 0.27) * Math.min(1, slope / 0.02) * Math.min(1, (0.42 - slope) / 0.15);
-            if (a > 0 && Math.round(f) !== 0) c = mix(c, [217, 142, 95], Math.min(1, a));
+            const line = Math.round(f);
+            const a = Math.min(1, Math.max(0, 1.15 - Math.abs(f - line) / slope) * (line % 5 === 0 ? 0.5 : 0.27) * Math.min(1, slope / 0.02) * Math.min(1, (0.42 - slope) / 0.15));
+            if (a > 0 && line !== 0) {
+              r += (217 - r) * a;
+              g += (142 - g) * a;
+              b += (95 - b) * a;
+            }
           }
         }
       }
-      px[i] = c[0];
-      px[i + 1] = c[1];
-      px[i + 2] = c[2];
+      px[i] = r;
+      px[i + 1] = g;
+      px[i + 2] = b;
       px[i + 3] = 255;
     }
   }
@@ -119,7 +150,7 @@ function vectorTile(kind: string, s: VectorSource): VectorTile {
   if (!v) {
     v = new VectorTile(new PbfReader(new Uint8Array(s.data)));
     parsed.set(key, v);
-    while (parsed.size > 6) parsed.delete(parsed.keys().next().value!);
+    while (parsed.size > 10) parsed.delete(parsed.keys().next().value!);
   }
   return v;
 }
@@ -183,7 +214,9 @@ function drawVectors(g: OffscreenCanvasRenderingContext2D, input: NightTileInput
       const p = layer.feature(i).properties;
       const c = p.subtype === 'rail' ? 'rail' : String(p.class ?? '');
       if (/tunnel/.test(String(p.road_flags ?? '')) || (p.subtype && p.subtype !== 'road' && p.subtype !== 'rail')) continue;
-      byClass.set(c, [...(byClass.get(c) ?? []), i]);
+      const same = byClass.get(c);
+      if (same) same.push(i);
+      else byClass.set(c, [i]);
     }
     const lat = Math.atan(Math.sinh(Math.PI * (1 - (2 * (tile.y + 0.5)) / 2 ** tile.z)));
     const perMetre = (size * 2 ** tile.z) / (40075017 * Math.cos(lat));
@@ -203,7 +236,7 @@ function drawVectors(g: OffscreenCanvasRenderingContext2D, input: NightTileInput
 }
 
 /** Draws one tile of the night map: relief, contours, coast, and from street scale on, water, green and roads. */
-export function drawNightTile(input: NightTileInput): ImageBitmap {
+export function drawNightTile(input: NightTileInput): OffscreenCanvas {
   const { tile, size } = input;
   const canvas = new OffscreenCanvas(size, size);
   const g = canvas.getContext('2d', { willReadFrequently: true })!;
@@ -235,5 +268,5 @@ export function drawNightTile(input: NightTileInput): ImageBitmap {
     g.stroke();
   }
   drawVectors(g, input);
-  return canvas.transferToImageBitmap();
+  return canvas;
 }

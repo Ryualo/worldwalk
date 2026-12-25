@@ -4,10 +4,9 @@ import { RequestManager } from '@/data/http';
 import { DEFAULT_OVERPASS, OverpassProvider } from '@/data/overpass';
 import { OvertureProvider } from '@/data/overture';
 import { GeoDataService } from '@/data/service';
+import { MapWorkers } from '@/map/MapWorkers';
 import { NightTiles } from '@/map/nightTiles';
-import type { LonLat } from '@/core/types';
 import { IndexedDBCache } from '@/storage/cache';
-import { TerrainEngine } from '@/terrain/TerrainEngine';
 
 /** Optional deployment settings. Everything works without any of them. */
 export interface Config {
@@ -36,7 +35,8 @@ export function createServices(config: Config) {
   const http = new RequestManager(cache, undefined, { 'nominatim.openstreetmap.org': 1100, 'overpass-api.de': 1000, 'photon.komoot.io': 250 });
   const overture = new OvertureProvider(http, cache, pool, config.overtureRelease);
   const overpass = new OverpassProvider(http, config.overpass);
-  const terrain = new TerrainEngine(cache, config.terrain);
+  // Two keep pictures coming while one waits for a slow download; a phone's four small cores need the rest.
+  const terrain = new MapWorkers({ terrain: config.terrain, overtureRelease: config.overtureRelease }, (navigator.hardwareConcurrency || 4) >= 4 ? 2 : 1);
   const data = new GeoDataService({
     buildings: [overture, overpass],
     context: [overture],
@@ -44,8 +44,8 @@ export function createServices(config: Config) {
     elevation: terrain,
     indoor: [overpass],
   });
-  const night = new NightTiles(terrain, overture, pool, () => import('@/assets/land.json').then((m) => m.default as unknown as { land: LonLat[][]; borders: LonLat[][] }));
-  return { cache, pool, http, terrain, data, night };
+  const night = new NightTiles(terrain, new URL(`${import.meta.env.BASE_URL}night/`, document.baseURI).href);
+  return { cache, pool, http, terrain, data, night, overture };
 }
 
 export type Services = ReturnType<typeof createServices>;

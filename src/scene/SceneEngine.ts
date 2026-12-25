@@ -680,7 +680,8 @@ export class SceneEngine {
     this.raf = 0;
     const since = now - this.last;
     const { profile } = this.quality.current;
-    if (this.wasContinuous && since < 1000 / profile.maxFps - 2) {
+    // Whole refreshes only, and never the odd one out: at 144 Hz a limit of 60 means every second refresh.
+    if (this.wasContinuous && since < 650 / profile.maxFps) {
       this.raf = requestAnimationFrame(this.tick);
       return;
     }
