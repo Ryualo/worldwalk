@@ -51,3 +51,21 @@ test('turning the device keeps the work open', async ({ page, network: _ }) => {
   await expect(page.getByTestId('walk-hud')).toBeVisible();
   await fits(page);
 });
+
+test('the picked building is not hidden behind its own panel', async ({ page, network: _ }) => {
+  await start(page);
+  await openPlace(page, /Vauban/);
+  const id = await pickBuilding(page);
+  await expect.poll(async () => {
+    const panel = (await page.getByTestId('panel-right').boundingBox())!;
+    const sheet = panel.width > page.viewportSize()!.width * 0.9;
+    return page.evaluate(({ sheet, panel }) => {
+      type Inner = { scene: { camera: import('three').PerspectiveCamera; orbit: { target: import('three').Vector3 } } };
+      const { camera, orbit } = (window.worldwalk as unknown as Inner).scene;
+      const p = orbit.target.clone().project(camera);
+      const [x, y] = [((p.x + 1) / 2) * innerWidth, ((1 - p.y) / 2) * innerHeight];
+      return sheet ? y < panel.y - 40 && y > 60 : x < panel.x - 40;
+    }, { sheet, panel });
+  }).toBe(true);
+  expect(await page.evaluate(() => window.worldwalk.state.selectedId)).toBe(id);
+});

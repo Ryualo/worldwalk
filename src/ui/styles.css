@@ -334,6 +334,7 @@ small, .small { font-size: 12.5px; color: var(--ink-2); }
 /* ------------------------------------------------------------------ hud */
 .hud { position: absolute; z-index: 2; left: calc(var(--nav) + var(--gap) + var(--safe-l)); right: calc(var(--gap) + var(--safe-r)); bottom: calc(10px + var(--tabs, 0px)); pointer-events: none; display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; text-shadow: 0 0 4px #0b1110, 0 0 2px #0b1110; }
 .readout { display: flex; align-items: flex-end; gap: 18px; font: 12.5px var(--mono); white-space: nowrap; }
+.readout, .credit { padding: 5px 9px; border-radius: 6px; background: rgb(11 17 16 / 0.72); }
 .readout .link { pointer-events: auto; }
 .coords { white-space: pre; }
 .scale { display: grid; gap: 3px; }

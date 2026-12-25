@@ -68,6 +68,7 @@ export class AppController {
   private extending: AbortController | null = null;
   private noticeId = 1;
   private saveTimer = 0;
+  private covered: [number, number] = [0, 0];
   private readonly undoLimit = 60;
 
   constructor() {
@@ -476,6 +477,12 @@ export class AppController {
     this.sceneHost = host;
   }
 
+  /** Tells the 3D view how much of it a panel hides. */
+  setCovered(right: number, bottom: number): void {
+    this.covered = [right, bottom];
+    this.scene?.setCovered(right, bottom);
+  }
+
   /** Switches to the 3D area, building the scene if there is none. */
   async showScene(reload = false): Promise<void> {
     const { area } = this.state;
@@ -513,6 +520,7 @@ export class AppController {
         return;
       }
       this.applySceneSettings();
+      this.scene.setCovered(...this.covered);
     }
     if (reload || fresh) {
       this.scene.loadArea(Object.values(area.specs), area.context, this.frame, area.radius);

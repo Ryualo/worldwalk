@@ -2,6 +2,7 @@ import { ChevronDown, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import type { Basis } from '@/core/types';
 import type { InteriorClass } from '@/interior/types';
+import { useApp } from './context';
 import { useLayout } from './layout';
 
 export function Button({ icon: Icon, tone = 'plain', children, className = '', ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { icon?: LucideIcon; tone?: 'primary' | 'plain' | 'quiet' | 'danger' }) {
@@ -165,8 +166,28 @@ export function Panel({ title, side, onClose, children, actions, tall }: { title
   const from = useRef<number | null>(null);
   const id = useId();
   const sheet = panels === 'sheet';
+  const root = useRef<HTMLElement>(null);
+  const app = useApp();
+  useEffect(() => {
+    const el = root.current!;
+    if (!sheet && side === 'left') return;
+    const report = () => {
+      const r = el.getBoundingClientRect();
+      if (sheet) app.setCovered(0, innerHeight - r.top);
+      else app.setCovered(innerWidth - r.left, 0);
+    };
+    const observer = new ResizeObserver(report);
+    observer.observe(el);
+    // The sheet slides in; its final place counts.
+    el.addEventListener('animationend', report);
+    return () => {
+      observer.disconnect();
+      el.removeEventListener('animationend', report);
+      app.setCovered(0, 0);
+    };
+  }, [app, sheet, side]);
   return (
-    <section className={`panel panel-${sheet ? 'sheet' : side} ${sheet && full ? 'full' : ''}`} aria-labelledby={id} data-testid={`panel-${side}`}>
+    <section ref={root} className={`panel panel-${sheet ? 'sheet' : side} ${sheet && full ? 'full' : ''}`} aria-labelledby={id} data-testid={`panel-${side}`}>
       <header
         onPointerDown={(e) => {
           if (sheet && !(e.target as HTMLElement).closest('button')) from.current = e.clientY;

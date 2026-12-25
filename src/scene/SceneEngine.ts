@@ -81,6 +81,7 @@ export class SceneEngine {
   private last = 0;
   private wasContinuous = false;
   private lastStream = 0;
+  private covered = { right: 0, bottom: 0 };
   private lastStatus = 0;
   private lost = false;
   private paused = false;
@@ -350,7 +351,7 @@ export class SceneEngine {
     this.refreshView();
     if (where === 'inside') this.goToFloor(floor, true);
     else this.standOutside(where === 'street');
-    this.camera.updateProjectionMatrix();
+    this.resize();
     this.sceneChanged();
     this.renderer.domElement.focus({ preventScroll: true });
     this.reportWalk(true);
@@ -370,7 +371,7 @@ export class SceneEngine {
     const { x, y, z } = this.nav.body;
     this.orbit.target.set(x, y, z + 1);
     this.camera.position.set(x - 25, y - 35, z + 30);
-    this.camera.updateProjectionMatrix();
+    this.resize();
     this.refreshView();
     if (this.active) this.frameBuilding(this.active.spec.id);
     this.sceneChanged();
@@ -871,8 +872,20 @@ export class SceneEngine {
     this.composer?.setSize(w, h, ratio);
     this.camera.aspect = w / h;
     if (this.mode === 'walk') this.camera.fov = 72 * this.nav.zoom;
-    this.camera.updateProjectionMatrix();
+    this.applyCovered(w, h);
     this.invalidate();
+  }
+
+  /** Pixels at the right and bottom hidden behind a panel. The overview centres on what is left. */
+  setCovered(right: number, bottom: number): void {
+    this.covered = { right, bottom };
+    this.resize();
+  }
+  private applyCovered(w: number, h: number): void {
+    const { right, bottom } = this.covered;
+    if (this.mode === 'walk' || (!right && !bottom)) this.camera.clearViewOffset();
+    else this.camera.setViewOffset(w, h, Math.min(right, w * 0.55) / 2, Math.min(bottom, h * 0.6) / 2, w, h);
+    this.camera.updateProjectionMatrix();
   }
 
   /** Current picture, for project thumbnails. */
