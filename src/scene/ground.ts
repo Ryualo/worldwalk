@@ -59,7 +59,7 @@ async function sheet(tiles: MapTiles, style: TileStyle, frame: LocalFrame, half:
   signal.throwIfAborted();
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = Math.max(4, anisotropy);
+  texture.anisotropy = anisotropy;
   return { texture, half };
 }
 
@@ -78,7 +78,7 @@ export async function loadGround(tiles: MapTiles, wish: 'auto' | 'map', frame: L
   let photoShown = false;
   const load = async (kind: Ground['kind'], credit: string): Promise<boolean> => {
     const style = kind === 'photo' ? 'photo-bare' : 'map';
-    const parts = await Promise.allSettled([sheet(tiles, style, frame, radius + 150, near, profile.anisotropy, signal), sheet(tiles, style, frame, radius * 6, far, 4, signal)]);
+    const parts = await Promise.allSettled([sheet(tiles, style, frame, radius + 150, near, profile.anisotropy, signal), sheet(tiles, style, frame, radius * 6, far, profile.anisotropy, signal)]);
     const [a, b] = parts;
     if (!signal.aborted && !photoShown && a.status === 'fulfilled' && b.status === 'fulfilled') {
       photoShown = kind === 'photo';

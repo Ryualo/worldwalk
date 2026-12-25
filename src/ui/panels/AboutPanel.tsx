@@ -5,7 +5,7 @@ import { BasisMark, ClassBadge, Panel, Section } from '../kit';
 export function AboutPanel() {
   const app = useApp();
   const { providers } = app.services.data;
-  const list = [...new Map([...providers.buildings, ...providers.context, ...providers.geocoding, providers.elevation, ...providers.indoor].map((p) => [p.id, p])).values()];
+  const list = [...new Map([...providers.buildings, ...(providers.details ?? []), ...providers.context, ...providers.geocoding, providers.elevation, ...providers.indoor].map((p) => [p.id, p])).values()];
   return (
     <Panel side="left" title="How to read this" onClose={() => app.setPanel(null)}>
       <p>WORLDWALK rebuilds buildings from open map data. Some of what you see is on record; the rest is filled in. The line style tells you which.</p>

@@ -124,7 +124,8 @@ export class FlatMap implements MapView {
       const e = basemap(id).external;
       m.addSource('base', e ? { type: 'raster', tiles: [e.url], tileSize: 256, maxzoom: e.maxZoom } : { type: 'raster', tiles: [`own://${basemap(id).own ?? 'map'}/{z}/{x}/{y}`], tileSize: 512, maxzoom: 17 });
       m.addLayer({ id: 'base', type: 'raster', source: 'base' }, 'buildings');
-      const { known, guessed } = buildingColours(id);
+      const { known, guessed, opacity } = buildingColours(id);
+      m.setPaintProperty('buildings', 'fill-extrusion-opacity', opacity * 0.94);
       m.setPaintProperty('buildings', 'fill-extrusion-color', ['case', ['boolean', ['feature-state', 'selected'], false], '#e59a63', ['get', 'known'], known, guessed]);
     };
     if (this.ready) apply();

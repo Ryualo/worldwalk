@@ -77,6 +77,9 @@ function paint(pattern: Pattern, size: number): HTMLCanvasElement {
 }
 
 /** Owns every shared material and texture. One set per scene; disposed and rebuilt when the profile changes. */
+/** Photos already hold their own shade, and the scene's light would darken them a second time. */
+export const PHOTO_LIGHT = 1.4;
+
 export class AssetManager {
   private readonly textures = new Map<Pattern, THREE.Texture | null>();
   private readonly materials = new Map<string, THREE.Material>();
@@ -103,7 +106,7 @@ export class AssetManager {
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vAerial;\nuniform sampler2D aerialMap;\nuniform float aerialHalf;')
         .replace('#include <color_fragment>', `#include <color_fragment>
-          if (vAerial.z > .3 && max(abs(vAerial.x), abs(vAerial.y)) < aerialHalf) diffuseColor.rgb = texture2D(aerialMap, vAerial.xy / (2. * aerialHalf) + .5).rgb;`);
+          if (vAerial.z > .3 && max(abs(vAerial.x), abs(vAerial.y)) < aerialHalf) diffuseColor.rgb = texture2D(aerialMap, vAerial.xy / (2. * aerialHalf) + .5).rgb * ${PHOTO_LIGHT.toFixed(2)};`);
     };
     return m;
   }

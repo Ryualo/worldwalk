@@ -201,6 +201,7 @@ export function AreaPanel() {
   const [open, setOpen] = useState(true);
   const specs = Object.values(area.specs);
   const recorded = specs.filter((s) => s.height.basis === 'documented').length;
+  const derived = specs.filter((s) => s.height.basis === 'derived').length;
   if (!open) return <button type="button" className="reopen" onClick={() => setOpen(true)}>{area.label}</button>;
   return (
     <Panel
@@ -222,9 +223,9 @@ export function AreaPanel() {
       <dl className="plain">
         <dt>Buildings</dt>
         <dd>{specs.length}</dd>
-        <dt>Recorded heights</dt>
+        <dt>Heights</dt>
         <dd>
-          {recorded} of {specs.length}. The rest are estimates.
+          {recorded} recorded, {derived} derived from records, {specs.length - recorded - derived} assumed.
         </dd>
         <dt>Source</dt>
         <dd>{area.source.provider}</dd>

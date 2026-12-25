@@ -41,8 +41,8 @@ export class BuildingReconstructionEngine {
   ): { specs: BuildingSpec[]; skipped: string[] } {
     const neighbours: Neighbour[] = buildings.map((b) => {
       const ring = b.footprint.outer.map((p) => frame.toLocal(p));
-      const { height, levels } = b.attributes;
-      return { id: b.id, ring, bounds: ringBounds(ring), top: height?.value ?? (levels ? levels.value * 3.2 : Infinity) };
+      const { height, eaveHeight, levels } = b.attributes;
+      return { id: b.id, ring, bounds: ringBounds(ring), top: height?.value ?? eaveHeight?.value ?? (levels ? levels.value * 3.2 : Infinity) };
     });
     const specs: BuildingSpec[] = [];
     const skipped: string[] = [];
@@ -83,8 +83,10 @@ export class BuildingReconstructionEngine {
     const seed = hashString(building.id);
     const rng = new Rng(seed);
 
-    const wallColour = colourOf(a, 'facade') ?? rng.pick(defaults.wallColours);
-    const roofColour = colourOf(a, 'roof') ?? (dims.roofShape.value === 'flat' ? '#6f706d' : '#7e5347');
+    // Buildings of one recorded material still differ a little.
+    const tone = 0.93 + 0.12 * new Rng(seed + 1).next();
+    const wallColour = colourOf(a, 'facade', tone) ?? rng.pick(defaults.wallColours);
+    const roofColour = colourOf(a, 'roof', tone) ?? (dims.roofShape.value === 'flat' ? '#6f706d' : '#7e5347');
     const edges = ringsOf(footprint).flatMap((r) =>
       r.map((p, i): EdgeSpec => {
         const q = r[(i + 1) % r.length];
@@ -163,10 +165,10 @@ export class BuildingReconstructionEngine {
   }
 }
 
-function colourOf(a: BuildingAttributes, which: 'facade' | 'roof'): string | null {
+function colourOf(a: BuildingAttributes, which: 'facade' | 'roof', tone = 1): string | null {
   const colour = which === 'facade' ? a.facadeColour : a.roofColour;
   const material = which === 'facade' ? a.facadeMaterial : a.roofMaterial;
-  return colour?.value ?? (material ? MATERIAL_COLOURS[material.value] : null);
+  return colour?.value ?? (material && MATERIAL_COLOURS[material.value] ? shade(MATERIAL_COLOURS[material.value], tone) : null);
 }
 
 function roofSpec(shape: RoofShape, height: number, b: Rect, a: BuildingAttributes, angle: number): RoofSpec {

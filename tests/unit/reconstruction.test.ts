@@ -119,3 +119,12 @@ describe.each(SAMPLES)('real buildings: %s', (id) => {
     for (const s of specs) for (const v of [s.height, s.floorCount, s.roofShape, s.category]) expect(v.source.length && ['documented', 'derived', 'assumed'].includes(v.basis)).toBeTruthy();
   });
 });
+
+describe('a building that cannot be drawn', () => {
+  it('does not take its neighbours with it', () => {
+    const good = spec(building(rect(12, 8)));
+    const broken = { ...good, id: 'broken', footprint: null as never };
+    const { ranges } = buildChunk([broken, good], 1, good.frame.origin);
+    expect(ranges.map((r) => r.count > 0)).toEqual([false, true]);
+  });
+});

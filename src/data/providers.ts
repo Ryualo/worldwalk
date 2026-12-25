@@ -21,6 +21,13 @@ export interface BuildingDataProvider extends ProviderInfo {
   fetchBuildings(bbox: BBox, options: FetchOptions): Promise<GeoBuilding[]>;
 }
 
+/** Knows more about buildings in one country than the worldwide sources do. */
+export interface BuildingDetailProvider extends ProviderInfo {
+  covers(bbox: BBox): boolean;
+  /** Fetches what it knows about a place, and returns a function that adds it to buildings found there. */
+  fetchDetails(bbox: BBox, options: FetchOptions): Promise<(buildings: GeoBuilding[]) => GeoBuilding[]>;
+}
+
 export interface ContextProvider extends ProviderInfo {
   fetchContext(bbox: BBox, options: FetchOptions): Promise<AreaContext>;
 }

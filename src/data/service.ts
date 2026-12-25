@@ -3,7 +3,7 @@ import { bboxAround, bboxOf, distanceM } from '@/core/geo';
 import type { AreaContext, BBox, GeoBuilding, LonLat } from '@/core/types';
 import { emptyContext } from '@/core/types';
 import { coordinateResult } from './geocoding';
-import type { BuildingDataProvider, ContextProvider, ElevationProvider, FetchOptions, GeocodingProvider, IndoorDataProvider, IndoorMap, PlaceResult } from './providers';
+import type { BuildingDataProvider, BuildingDetailProvider, ContextProvider, ElevationProvider, FetchOptions, GeocodingProvider, IndoorDataProvider, IndoorMap, PlaceResult } from './providers';
 import { containing } from './tiles';
 
 export interface Attempt {
@@ -21,6 +21,8 @@ export interface BuildingsResult {
 
 export interface GeoDataProviders {
   buildings: BuildingDataProvider[];
+  /** National sources that fill in what is missing. */
+  details?: BuildingDetailProvider[];
   context: ContextProvider[];
   geocoding: GeocodingProvider[];
   elevation: ElevationProvider;
@@ -41,9 +43,14 @@ export class GeoDataService {
   async buildings(bbox: BBox, options: FetchOptions = {}): Promise<BuildingsResult> {
     const attempts: Attempt[] = [];
     let firstError: unknown;
+    // Asked at the same time as the buildings. Without an answer the buildings are simply less detailed.
+    const extra = options.draft ? undefined : this.providers.details?.find((d) => d.covers(bbox));
+    const addDetails = extra?.fetchDetails(bbox, options).catch(() => null);
     for (const provider of this.order()) {
       try {
-        const buildings = await provider.fetchBuildings(bbox, options);
+        const found = await provider.fetchBuildings(bbox, options);
+        const buildings = (found.length && (await addDetails)?.(found)) || found;
+        if (options.signal?.aborted) throw cancelled();
         attempts.push({ provider: provider.label, ok: true });
         return { buildings, provider, attempts };
       } catch (error) {

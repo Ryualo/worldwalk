@@ -1,4 +1,5 @@
 import { WorkerPool } from '@/core/workerPool';
+import { BdTopoProvider } from '@/data/bdtopo';
 import { NominatimProvider, OfflineGazetteer, PhotonProvider, type Gazetteer } from '@/data/geocoding';
 import { RequestManager } from '@/data/http';
 import { DEFAULT_OVERPASS, OverpassProvider } from '@/data/overpass';
@@ -40,6 +41,7 @@ export function createServices(config: Config) {
   const terrain = new MapWorkers({ terrain: config.terrain, overtureRelease: config.overtureRelease }, (navigator.hardwareConcurrency || 4) >= 4 ? 2 : 1);
   const data = new GeoDataService({
     buildings: [overture, overpass],
+    details: [new BdTopoProvider(http)],
     context: [overture],
     geocoding: [new PhotonProvider(http, config.photon), new NominatimProvider(http, config.nominatim), new OfflineGazetteer(loadGazetteer)],
     elevation: terrain,

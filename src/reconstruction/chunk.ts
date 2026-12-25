@@ -61,15 +61,28 @@ export function writeBuilding(w: MeshWriter, spec: BuildingSpec, detail: ChunkDe
   if (detail) for (const f of spec.floors) writeFlatOpenings(w, spec, f.index);
 }
 
+/** A roof that cannot be worked out becomes a flat one: one odd outline must not take its whole block with it. */
+function buildingMesh(spec: BuildingSpec, detail: ChunkDetail): MeshArrays {
+  const flat = <T extends { roof: BuildingSpec['roof'] }>(x: T): T => ({ ...x, roof: { ...x.roof, shape: 'flat' } });
+  for (const s of [spec, { ...flat(spec), parts: spec.parts.map(flat) }]) {
+    try {
+      const w = new MeshWriter();
+      writeBuilding(w, s, s === spec ? detail : 0);
+      return w.toArrays();
+    } catch {
+      // Next, simpler attempt.
+    }
+  }
+  return new MeshWriter().toArrays();
+}
+
 /** One mesh for many buildings, in scene coordinates relative to origin. */
 export function buildChunk(specs: BuildingSpec[], detail: ChunkDetail, origin: Pt): ChunkMesh {
   const all: MeshArrays[] = [];
   const ranges: ChunkMesh['ranges'] = [];
   let start = 0;
   for (const spec of specs) {
-    const w = new MeshWriter();
-    writeBuilding(w, spec, detail);
-    const mesh = w.toArrays();
+    const mesh = buildingMesh(spec, detail);
     place(mesh, spec, origin);
     all.push(mesh);
     ranges.push({ id: spec.id, start, count: mesh.index.length });

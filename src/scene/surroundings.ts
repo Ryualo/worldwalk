@@ -6,7 +6,7 @@ import type { AreaContext, GeoPolygon, Pt } from '@/core/types';
 import { toScenePolygon } from '@/reconstruction/engine';
 import { MeshWriter } from '@/reconstruction/mesh';
 import type { Ground, GroundSheet } from './ground';
-import { toGeometry } from './materials';
+import { PHOTO_LIGHT, toGeometry } from './materials';
 
 const ROAD_WIDTH: Record<string, number> = {
   motorway: 14, trunk: 12, primary: 10, secondary: 8.5, tertiary: 7.5, residential: 6, living_street: 5, unclassified: 5.5, service: 3.5, pedestrian: 5,
@@ -55,15 +55,23 @@ export class Surroundings {
     }
     for (const m of this.plain) m.visible = !ground;
     if (!ground) return;
-    const add = ({ texture, half }: GroundSheet, order: number) => {
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(half * 2, half * 2), new THREE.MeshLambertMaterial({ map: texture, depthWrite: false }));
-      mesh.renderOrder = order;
+    const { near, far } = ground;
+    const add = ({ texture, half }: GroundSheet, shape: THREE.Shape) => {
+      const geometry = new THREE.ShapeGeometry(shape);
+      const at = geometry.getAttribute('position');
+      geometry.setAttribute('uv', new THREE.Float32BufferAttribute(Array.from({ length: at.count * 2 }, (_, i) => (i % 2 ? at.getY(i >> 1) : at.getX(i >> 1)) / (2 * half) + 0.5), 2));
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ map: texture, color: new THREE.Color().setScalar(ground.kind === 'photo' ? PHOTO_LIGHT : 1) }));
+      // After the buildings, so that nothing is spent on ground they hide.
+      mesh.renderOrder = 1;
       mesh.receiveShadow = true;
       this.sheets.push(mesh);
       this.group.add(mesh);
     };
-    add(ground.far, LAYER.ground);
-    add(ground.near, LAYER.green);
+    const square = (r: number) => [new THREE.Vector2(-r, -r), new THREE.Vector2(r, -r), new THREE.Vector2(r, r), new THREE.Vector2(-r, r)];
+    const around = new THREE.Shape(square(far.half));
+    around.holes.push(new THREE.Path(square(near.half)));
+    add(far, around);
+    add(near, new THREE.Shape(square(near.half)));
   }
 
   add(context: AreaContext, frame: LocalFrame, centre: Pt, radius: number, maxTrees: number, occupied: (p: Pt) => boolean): void {

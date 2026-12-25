@@ -277,7 +277,8 @@ export class GlobeEngine implements MapView {
 
   setBasemap(id: BasemapId): void {
     if (this.basemap === id) return;
-    const repaint = (this.basemap === 'night') !== (id === 'night');
+    const look = (b: BasemapId | null) => (b ? JSON.stringify(buildingColours(b)) : '');
+    const repaint = look(this.basemap) !== look(id);
     this.basemap = id;
     this.capPoles();
     this.widget.scene.globe.baseColor = Color.fromCssColorString(id === 'night' ? '#0b1518' : '#8bbcd4');
@@ -449,8 +450,8 @@ export class GlobeEngine implements MapView {
 
   private colour(id: string, b: PlacedBuilding): Color {
     if (id === this.selected) return SELECTED;
-    const { known, guessed } = buildingColours(this.basemap ?? 'map');
-    return Color.fromCssColorString(b.known ? known : guessed);
+    const { known, guessed, opacity } = buildingColours(this.basemap ?? 'map');
+    return Color.fromCssColorString(b.known ? known : guessed).withAlpha(opacity);
   }
 
   addBuildings(key: string, list: PlacedBuilding[]): void {
@@ -477,7 +478,7 @@ export class GlobeEngine implements MapView {
         }),
       );
     }
-    const primitive = new Primitive({ show: this.basemap !== 'photoreal', geometryInstances: instances, appearance: new PerInstanceColorAppearance({ closed: true, translucent: false }), asynchronous: true, releaseGeometryInstances: true });
+    const primitive = new Primitive({ show: this.basemap !== 'photoreal', geometryInstances: instances, appearance: new PerInstanceColorAppearance({ closed: true, translucent: buildingColours(this.basemap ?? 'map').opacity < 1 }), asynchronous: true, releaseGeometryInstances: true });
     this.widget.scene.primitives.add(primitive);
     this.batches.set(key, { primitive, ids });
     this.pumpUntilReady(primitive);

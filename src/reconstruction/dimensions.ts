@@ -37,11 +37,13 @@ export function resolveDimensions(
   const roofShape: Sourced<RoofShape> = overrides.roofShape
     ? edited(overrides.roofShape)
     : (attributes.roofShape ??
-      (category === 'residential' && footprint.areaM2 <= assumptions.houseMaxAreaM2 && footprint.rectangular && (attributes.levels?.value ?? 2) <= 4 && (attributes.height?.value ?? 0) < 16
+      (category === 'residential' && footprint.areaM2 <= assumptions.houseMaxAreaM2 && footprint.rectangular && (attributes.levels?.value ?? 2) <= 4 && (attributes.height?.value ?? attributes.eaveHeight?.value ?? 0) < 16
         ? { value: assumptions.houseRoof, basis: 'assumed', source: 'Typical for a small home' }
+        : footprint.rectangular && footprint.spanM < 18 && /^(roof_tiles|tile|slate)$/.test(attributes.roofMaterial?.value ?? '')
+          ? { value: 'gabled', basis: 'derived', source: 'The roof is recorded as tiled, which needs a slope' }
         : { value: 'flat', basis: 'assumed', source: 'No roof shape recorded' }));
 
-  const height = overrides.height ? edited(overrides.height) : attributes.height;
+  let height = overrides.height ? edited(overrides.height) : attributes.height;
   const levels = overrides.floors ? edited(overrides.floors) : attributes.levels;
 
   let roofHeight: Sourced<number>;
@@ -51,6 +53,11 @@ export function resolveDimensions(
     const rise = (footprint.spanM / (roofShape.value === 'skillion' ? 1 : 2)) * Math.tan((assumptions.roofPitchDeg * Math.PI) / 180);
     const shaped = roofShape.value === 'dome' ? footprint.spanM / 2 : roofShape.value === 'skillion' ? rise * 0.4 : rise;
     roofHeight = { value: Math.min(shaped, 7), basis: 'assumed', source: `Assumed ${assumptions.roofPitchDeg}° pitch` };
+  }
+  const toGutter = attributes.eaveHeight;
+  if (!height && toGutter && !overrides.floors) {
+    roofHeight = { ...roofHeight, value: Math.min(roofHeight.value, toGutter.value * 0.8) };
+    height = { value: toGutter.value + roofHeight.value, basis: roofHeight.value ? 'derived' : toGutter.basis, source: `${toGutter.source}${roofHeight.value ? `, plus a ${roofHeight.value.toFixed(1)} m roof` : ''}` };
   }
   if (height) {
     const cap = Math.max(0, (height.value - minHeight) * (roofHeight.basis === 'documented' ? 0.95 : 0.45));

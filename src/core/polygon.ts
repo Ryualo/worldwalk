@@ -193,7 +193,17 @@ type ClipOp = (a: Geom, ...rest: Geom[]) => [number, number][][][];
 const toClip = (p: Polygon): Geom => ringsOf(p).map((r) => [...r, r[0]]) as Geom;
 
 function clip(op: ClipOp, a: Polygon, ...rest: Polygon[]): Polygon[] {
-  const out = op(toClip(a), ...rest.map(toClip));
+  const run = (grid: number) => {
+    const snap = (g: Geom) => (grid ? (g as [number, number][][]).map((r) => r.map(([x, y]) => [Math.round(x / grid) * grid, Math.round(y / grid) * grid])) : g) as Geom;
+    return op(snap(toClip(a)), ...rest.map((p) => snap(toClip(p))));
+  };
+  let out: ReturnType<ClipOp>;
+  try {
+    out = run(0);
+  } catch {
+    // Edges that almost touch can trip the clipper up. On a grid of a few millimetres they either touch or don't.
+    out = run(1 / 256);
+  }
   const result: Polygon[] = [];
   for (const poly of out) {
     const rings = poly.map((r) => r.slice(0, -1) as Ring);

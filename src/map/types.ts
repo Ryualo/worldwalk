@@ -29,7 +29,11 @@ export type BasemapId = keyof typeof BASEMAPS;
 export const basemap = (id: BasemapId): Basemap => BASEMAPS[id];
 
 /** Buildings on the map: recorded height, estimated height. Dark ones only suit the dark map. */
-export const buildingColours = (id: BasemapId): { known: string; guessed: string } => (id === 'night' ? { known: '#cfc6b4', guessed: '#8d8a80' } : { known: '#dccdb0', guessed: '#c3beb4' });
+export const buildingColours = (id: BasemapId): { known: string; guessed: string; opacity: number } => ({
+  ...(id === 'night' ? { known: '#cfc6b4', guessed: '#8d8a80' } : { known: '#dccdb0', guessed: '#c3beb4' }),
+  // On a photo the real roofs should stay visible through them.
+  opacity: id === 'satellite' ? 0.35 : 1,
+});
 
 /** Who to credit for what is on screen, which for photos depends on the place. */
 export function creditFor(id: BasemapId, at: LonLat, metresPerPixel: number): string {

@@ -131,7 +131,7 @@ export class TileMaker {
       }
     };
     if (style === 'photo-bare') {
-      const { canvas, best } = await this.photo(tile, size, signal);
+      const { canvas, best } = await this.photo(tile, size, signal, false); // a blurred one is no use there
       if (best) void this.keep(key, canvas);
       return { image: await createImageBitmap(canvas, options), sharp: best };
     }
@@ -160,13 +160,13 @@ export class TileMaker {
   }
 
   /** The best open picture of a tile: a national aerial photo where one exists, else the world's satellite picture. */
-  private async photo(tile: TileId, size: number, signal?: AbortSignal): Promise<{ canvas: OffscreenCanvas; best: boolean }> {
+  private async photo(tile: TileId, size: number, signal?: AbortSignal, fallback = true): Promise<{ canvas: OffscreenCanvas; best: boolean }> {
     const own = tile.z >= PHOTO_FROM ? photoSourceAt(bboxCentre(tileBBox(tile))) : null;
     if (own) {
       try {
         return { canvas: await this.mosaic(own, tile, size, signal), best: true };
       } catch (error) {
-        if (signal?.aborted) throw error;
+        if (signal?.aborted || !fallback) throw error;
       }
     }
     return { canvas: await this.mosaic(WORLD, tile, size, signal), best: !own };

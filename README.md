@@ -62,6 +62,7 @@ Interiors have one of three labels: **simulated** (generated), **contributed** (
 |---|---|---|
 | [Overture Maps](https://overturemaps.org) | Buildings, streets, water, trees | ODbL |
 | OpenStreetMap through Overpass | Buildings if Overture fails or you prefer it; mapped indoor rooms | ODbL |
+| IGN BD TOPO | In France: height to the gutter, floors, wall and roof material, where the sources above lack them | Licence Ouverte 2.0 |
 | Photon, then Nominatim | Search | ODbL |
 | AWS Terrain Tiles | Elevation | Mixed open licences |
 | IGN France, PDOK (Netherlands), swisstopo, basemap.at, GSI Japan | Aerial photos on the map, and on the ground and roofs in 3D | Licence Ouverte 2.0, CC BY 4.0, swisstopo open data, CC BY 4.0, GSI terms (credit required) |
@@ -158,13 +159,14 @@ Overture Maps buildings and streets, and the terrain tiles. Overpass, Photon, No
 | ResponsiveInterface | `src/ui` (`layout.ts`) |
 | Wiring | `src/app/controller.ts` |
 
-To add a building source, implement `BuildingDataProvider` and register it in `src/app/services.ts`.
+To add a building source, implement `BuildingDataProvider` and register it in `src/app/services.ts`. A national source that only adds details to known buildings implements `BuildingDetailProvider`; `src/data/bdtopo.ts` is an example.
 
 ## Known limits
 
 - The ground in the 3D scene is flat, even on hills. The globe shows terrain.
 - Rooms follow straight walls. Curved and strongly slanted buildings get rooms trimmed to their outline.
 - Aerial photos are taken from slightly aside, so on tall buildings the picture can sit a few metres off the roof. They can also be some years old.
+- Most French heights are interpolated by the agency from older surveys, to about 2.5 m, and are marked as derived.
 - Facades are generated. Windows and doors do not match the real ones unless an entrance is mapped.
 - Uploaded models can be placed and seen, but you can walk through them.
 - Up to about 3 km² can be rebuilt at once.

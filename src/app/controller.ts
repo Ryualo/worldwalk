@@ -1,3 +1,4 @@
+import { BdTopoProvider } from '@/data/bdtopo';
 import { describeError, isCancelled, WorldwalkError } from '@/core/errors';
 import { bboxAround, bboxCentre, bboxOf, bboxSize, distanceM, formatLonLat, LocalFrame } from '@/core/geo';
 import { pointInPolygon } from '@/core/polygon';
@@ -477,7 +478,7 @@ export class AppController {
       if (failed) this.notify('warn', `${failed.provider} did not answer, so this uses ${provider.label}.`);
       await this.openArea({
         ...o, buildings, context: around, attempts,
-        source: { provider: provider.label, attribution: provider.attribution, license: provider.license, retrievedAt: buildings[0].provenance.retrievedAt },
+        source: { provider: provider.label, attribution: buildings.some((b) => b.provenance.attribution.includes(BdTopoProvider.credit)) ? `${provider.attribution} · ${BdTopoProvider.credit}, Licence Ouverte 2.0` : provider.attribution, license: provider.license, retrievedAt: buildings[0].provenance.retrievedAt },
       });
     }, again);
   }

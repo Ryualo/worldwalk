@@ -315,7 +315,7 @@ export class BasicMap implements MapView {
         break;
       }
     }
-    const { known, guessed } = buildingColours(this.basemap);
+    const { known, guessed, opacity } = buildingColours(this.basemap);
     for (const list of this.buildings.values()) {
       for (const b of list) {
         g.beginPath();
@@ -327,7 +327,7 @@ export class BasicMap implements MapView {
           });
           g.closePath();
         }
-        g.fillStyle = b.building.id === this.selected ? 'rgba(229,154,99,.9)' : `${b.known ? known : guessed}a8`;
+        g.fillStyle = b.building.id === this.selected ? 'rgba(229,154,99,.9)' : `${b.known ? known : guessed}${opacity < 1 ? '40' : 'a8'}`;
         g.fill('evenodd');
       }
     }

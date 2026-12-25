@@ -23,6 +23,7 @@ export function drawnHeight(b: GeoBuilding): { height: number; base: number; kno
   const a = b.attributes;
   const base = a.minHeight?.value ?? 0;
   if (a.height) return { height: Math.max(a.height.value, base + 1), base, known: a.height.basis === 'documented' };
+  if (a.eaveHeight) return { height: Math.max(a.eaveHeight.value, base + 1), base, known: a.eaveHeight.basis === 'documented' };
   if (a.levels) return { height: base + Math.max(1, a.levels.value) * 3.2, base, known: false };
   return { height: base + 5, base, known: false };
 }

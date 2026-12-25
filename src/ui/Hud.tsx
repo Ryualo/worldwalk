@@ -11,6 +11,7 @@ export function MapHud({ compact }: { compact: boolean }) {
   if (!map) return null;
   const scale = scaleBar(map.metresPerPixel, compact ? 80 : 130);
   const heading = Math.round(map.heading) % 360;
+  const credit = creditFor(basemap, map.centre, map.metresPerPixel);
   return (
     <>
       <div className="map-controls" role="group" aria-label="Map controls">
@@ -44,8 +45,8 @@ export function MapHud({ compact }: { compact: boolean }) {
           )}
         </div>
         <p className="credit">
-          {creditFor(basemap, map.centre, map.metresPerPixel)}
-          {layer.shown > 0 && basemap !== 'night' && basemap !== 'map' && ' · Buildings © OpenStreetMap contributors, Overture Maps Foundation'}
+          {credit}
+          {layer.shown > 0 && !credit.includes('Overture') && ' · Buildings © OpenStreetMap contributors, Overture Maps Foundation'}
         </p>
       </div>
     </>

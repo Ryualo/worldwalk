@@ -61,6 +61,8 @@ export type RoofShape = (typeof ROOF_SHAPES)[number];
 /** Attributes a dataset may record. Every one of them can be missing. */
 export interface BuildingAttributes {
   height?: Sourced<number>;
+  /** Up to the gutter, where a dataset measures that instead of the total. */
+  eaveHeight?: Sourced<number>;
   minHeight?: Sourced<number>;
   levels?: Sourced<number>;
   minLevel?: Sourced<number>;
